@@ -279,7 +279,7 @@
 
         const priceBadgeHtml = isFree
           ? "FREE"
-          : `${vndToXu(p.price)} Xu<span class="price-usd-sub">${formatPrice(p.price)} · ~$${vndToUsd(p.price).toFixed(2)}</span>`;
+          : `${vndToXu(p.price)} Xu<span class="price-usd-sub">~$${vndToUsd(p.price).toFixed(2)}</span>`;
 
         return `
           <article class="bordered-card product-card">
@@ -450,7 +450,7 @@
     const clientId = (cfg.paypalClientId || "").trim();
     const totalUsd = vndToUsd(totalVnd);
 
-    $("#demo-amount").textContent = `${formatPrice(totalVnd)} (~$${totalUsd.toFixed(2)})`;
+    $("#demo-amount").textContent = `${vndToXu(totalVnd)} Xu (~$${totalUsd.toFixed(2)})`;
     container.innerHTML = "";
 
     if (!clientId || clientId === "YOUR_PAYPAL_CLIENT_ID") {
