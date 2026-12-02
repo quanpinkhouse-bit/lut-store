@@ -12,6 +12,7 @@
   let paypalSdkLoaded = false;
   let bankPollTimer = null;
   let topupPollTimer = null;
+  const unlockedLutIds = new Set();
 
   // DOM helpers
   const $ = (sel) => document.querySelector(sel);
@@ -946,6 +947,10 @@
       }
     }
 
+    lutItems.forEach((lut) => {
+      unlockedLutIds.add(lut.id);
+    });
+
     $("#success-downloads").innerHTML = hasVipUpgrade && lutItems.length === 0
       ? `<p class="success-text" style="margin:0;">Tài khoản của bạn đã được nâng cấp lên <strong>Hội viên VIP</strong>!</p>`
       : lutItems
@@ -968,6 +973,15 @@
   function triggerLutDownload(lutId) {
     const item = products.find((p) => p.id === lutId);
     if (!item) return;
+
+    if (Number(item.price || 0) > 0) {
+      const user = getCurrentUser();
+      const ownsInAccount = user && (user.ownedLuts || []).some((o) => o.id === lutId);
+      if (!unlockedLutIds.has(lutId) && !ownsInAccount) {
+        alert("Vui lòng hoàn tất đổi Xu hoặc xác nhận thanh toán trước khi tải file này.");
+        return;
+      }
+    }
 
     if (item.downloadUrl) {
       const a = document.createElement("a");
@@ -1105,11 +1119,15 @@
     });
 
     $("#btn-free-download").addEventListener("click", () => {
+      if (!activeCheckoutItems.every((i) => Number(i.price || 0) <= 0)) return;
       completeOrder(currentOrderCode, "Miễn phí (Free)");
     });
 
     $("#btn-demo-paypal").addEventListener("click", () => {
-      completeOrder(currentOrderCode, "PayPal Checkout (Demo)");
+      $$(".pay-tab").forEach((t) => t.classList.toggle("active", t.dataset.paytab === "paypal-qr"));
+      $("#tab-wallet-xu").hidden = true;
+      $("#tab-paypal-sdk").hidden = true;
+      $("#tab-paypal-qr").hidden = false;
     });
 
     $("#btn-confirm-qr").addEventListener("click", () => {
