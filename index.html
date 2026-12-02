@@ -283,6 +283,9 @@
             <button id="btn-confirm-bank" class="cta-btn cta-primary" type="button">
               Tôi đã chuyển khoản VietQR
             </button>
+            <p id="bank-auto-status" class="auto-poll-note">
+              🔄 Hệ thống sẽ tự động mở khóa tải tệp sau vài giây khi nhận đúng nội dung chuyển khoản. Nếu quá 2 phút do nghẽn mạng ngân hàng, bấm nút trên để đối soát dự phòng qua Instagram.
+            </p>
           </div>
 
           <div id="tab-wallet-xu" class="pay-panel" hidden>
@@ -505,8 +508,11 @@
             <div id="topup-packages-list" class="topup-packages-list"></div>
             <label class="topup-custom-box">
               <input type="radio" name="topup-pack" value="custom" id="topup-custom-radio" />
-              <span>Nhập số tiền khác (VND)</span>
-              <input id="topup-custom-input" type="number" min="10000" step="1000" placeholder="VD: 150000" class="field-input" style="margin-top:8px;" hidden />
+              <span>Nhập số tiền khác</span>
+              <div id="topup-custom-wrap" hidden style="margin-top:8px;">
+                <input id="topup-custom-input" type="text" inputmode="numeric" placeholder="Tối thiểu: 10.000" class="field-input" style="margin-top:0;" />
+                <div id="topup-custom-hint" class="custom-xu-hint">Tối thiểu: 10.000 đ</div>
+              </div>
             </label>
           </div>
 
@@ -537,26 +543,64 @@
         </div>
       </div>
 
-      <!-- Top-up Payment Execution Panel -->
+      <!-- Top-up Payment Execution Panel (modeled after getlinkfreepik transaction screen) -->
       <div id="topup-pay-panel" hidden>
-        <div class="qr-wrapper" style="margin-top:12px;">
+        <div class="mini-status-box">
+          <div class="mini-status-left">
+            <span class="status-spinner" aria-hidden="true"></span>
+            <div>
+              <strong class="mini-status-title">Chờ Thêm Xu</strong>
+              <div class="mini-status-sub">Không tắt hoặc không F5 trang này khi quá trình CK chưa hoàn tất</div>
+            </div>
+          </div>
+          <span id="topup-countdown" class="countdown-pill">06:00</span>
+        </div>
+
+        <div class="qr-wrapper" style="margin-top:10px;">
           <img id="topup-vietqr-img" class="vietqr-img" alt="Mã VietQR nạp Xu" hidden />
           <div id="topup-paypal-info" hidden style="text-align:center;">
-            <p class="modal-desc">Mở PayPal.me để thanh toán gói nạp Xu của bạn:</p>
+            <p class="modal-desc">Mở PayPal.me để hoàn tất ủng hộ:</p>
             <a id="topup-paypal-link" href="#" target="_blank" rel="noopener noreferrer" class="cta-btn cta-outline" style="margin-bottom:10px;">
               Mở PayPal.me
             </a>
           </div>
           <div class="bank-info-box">
-            <div class="bank-row"><span>Mã giao dịch:</span><strong id="topup-code-val">NAP-0000</strong></div>
-            <div class="bank-row"><span>Số tiền:</span><strong id="topup-pay-amount">0 VND</strong></div>
-            <div class="bank-row" style="border-bottom:none;"><span>Xu sẽ cộng:</span><strong id="topup-pay-xu" style="color:#ffd166;">0 Xu</strong></div>
+            <div class="bank-row">
+              <span>Ngân hàng:</span>
+              <strong id="topup-bank-name">Vietcombank</strong>
+            </div>
+            <div class="bank-row">
+              <span>Số tài khoản:</span>
+              <span class="bank-stk-wrap">
+                <strong id="topup-bank-stk">9379003810</strong>
+                <button id="btn-copy-topup-stk" class="mini-copy-btn" type="button">Copy</button>
+              </span>
+            </div>
+            <div class="bank-row">
+              <span>Số tiền:</span>
+              <strong id="topup-pay-amount">0 đ</strong>
+            </div>
+            <div class="bank-row">
+              <span>Nội dung CK:</span>
+              <span class="bank-stk-wrap">
+                <strong id="topup-code-val" style="color:#38bdf8;">QN0000000000</strong>
+                <button id="btn-copy-topup-code" class="mini-copy-btn" type="button">Copy</button>
+              </span>
+            </div>
+            <div class="bank-row" style="border-bottom:none;">
+              <span>Xu nhận được:</span>
+              <strong id="topup-pay-xu" style="color:#ffd166;">0 Xu</strong>
+            </div>
           </div>
         </div>
+
+        <p id="topup-auto-status" class="auto-poll-note" style="margin:0 0 10px;">
+          Chuyển <strong>đúng số tiền</strong> và <strong>đúng nội dung CK</strong> để hệ thống tự động cộng xu sau vài giây. Sau <strong>30 giây</strong> tính từ lúc chuyển tiền mà web chưa cộng xu, hãy gửi ảnh CK qua hộp hỗ trợ Instagram (<code>@quan.psd</code>) để được cộng xu thủ công.
+        </p>
         <div style="display:flex;gap:8px;">
-          <button id="btn-topup-confirm-done" class="cta-btn cta-primary" type="button">
-            Xác nhận đã quyên góp
-          </button>
+          <a id="btn-topup-ig-support" href="https://instagram.com/quan.psd" target="_blank" rel="noopener noreferrer" class="cta-btn cta-outline">
+            Hỗ trợ dự phòng (@quan.psd)
+          </a>
           <button id="btn-topup-back" class="cta-btn cta-outline" type="button" style="width:120px;">
             Quay lại
           </button>
@@ -565,7 +609,11 @@
 
       <!-- Top-up History Panel -->
       <div id="topup-history-panel" hidden>
-        <div id="topup-history-list" class="checkout-items" style="margin-top:12px;"></div>
+        <div class="history-subtabs">
+          <button class="filter-pill active" data-histfilter="paid" type="button">Hoàn thành</button>
+          <button class="filter-pill" data-histfilter="pending" type="button">Chưa nạp xu</button>
+        </div>
+        <div id="topup-history-list" class="checkout-items" style="margin-top:10px;"></div>
       </div>
     </div>
   </div>

@@ -20,6 +20,8 @@
   let paypalSdkLoaded = false;
   let orderPollTimer = null;
   let topupPollTimer = null;
+  let topupCountdownTimer = null;
+  let historyFilter = "paid";
   let currentOrderClaimSecret = "";
   let serverUserCache = null;
   let redeemInFlight = false;
@@ -46,9 +48,9 @@
     return "";
   }
 
-  function randomRefCode(prefix) {
+  function randomRefCode(prefix, len = 10) {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = new Uint8Array(8);
+    const bytes = new Uint8Array(len);
     crypto.getRandomValues(bytes);
     let out = prefix;
     for (let i = 0; i < bytes.length; i++) {
@@ -442,9 +444,15 @@
       clearInterval(orderPollTimer);
       orderPollTimer = null;
     }
-    if (id === "topup-modal" && topupPollTimer) {
-      clearInterval(topupPollTimer);
-      topupPollTimer = null;
+    if (id === "topup-modal") {
+      if (topupPollTimer) {
+        clearInterval(topupPollTimer);
+        topupPollTimer = null;
+      }
+      if (topupCountdownTimer) {
+        clearInterval(topupCountdownTimer);
+        topupCountdownTimer = null;
+      }
     }
   }
 
@@ -527,7 +535,7 @@
     const items = resolveCanonicalItems(rawItems);
     if (items.length === 0) return;
     activeCheckoutItems = items;
-    currentOrderCode = randomRefCode("ORD");
+    currentOrderCode = randomRefCode("OD", 10);
 
     $("#checkout-form-view").hidden = false;
     $("#checkout-success-view").hidden = true;
@@ -862,8 +870,16 @@
       `
       )
       .join("");
-    $("#topup-custom-input").hidden = true;
+    const customWrap = $("#topup-custom-wrap");
+    if (customWrap) customWrap.hidden = true;
+    const customInput = $("#topup-custom-input");
+    if (customInput) customInput.value = "";
     updateTopupPreview();
+  }
+
+  function parseCleanCustomVnd() {
+    const raw = String(($("#topup-custom-input") && $("#topup-custom-input").value) || "").replace(/\D/g, "");
+    return raw ? Math.floor(Number(raw)) : 0;
   }
 
   function getSelectedTopupInfo() {
@@ -872,7 +888,7 @@
     if (!selected) return { vnd: 10000, xu: 10, bonus: 0 };
 
     if (selected.value === "custom") {
-      const vnd = Math.max(0, Math.floor(Number($("#topup-custom-input").value || 0)));
+      const vnd = parseCleanCustomVnd();
       const xu = Math.floor(vnd / vndPerXu);
       const bonus = vnd >= 50000 ? Math.floor(xu * 0.1) : 0;
       return { vnd, xu, bonus };
@@ -890,6 +906,86 @@
     ).toFixed(2)})`;
     $("#topup-preview-xu").textContent =
       info.bonus > 0 ? `${totalXu} Xu (${info.xu} + ${info.bonus} Bonus)` : `${totalXu} Xu`;
+
+    const hintEl = $("#topup-custom-hint");
+    if (hintEl) {
+      if (info.vnd < 10000) {
+        hintEl.textContent = "Tối thiểu: 10.000 đ";
+      } else {
+        hintEl.textContent =
+          info.bonus > 0
+            ? `Bạn sẽ nhận: ${info.xu} Xu và ${info.bonus} Xu Bonus`
+            : `Bạn sẽ nhận: ${info.xu} Xu`;
+      }
+    }
+  }
+
+  function startTopupCountdown(seconds = 360) {
+    if (topupCountdownTimer) {
+      clearInterval(topupCountdownTimer);
+      topupCountdownTimer = null;
+    }
+    const pill = $("#topup-countdown");
+    let remaining = seconds;
+    const renderTime = () => {
+      if (!pill) return;
+      const m = String(Math.floor(remaining / 60)).padStart(2, "0");
+      const s = String(remaining % 60).padStart(2, "0");
+      pill.textContent = `${m}:${s}`;
+    };
+    renderTime();
+    topupCountdownTimer = setInterval(() => {
+      if ($("#topup-modal").hidden || $("#topup-pay-panel").hidden) {
+        clearInterval(topupCountdownTimer);
+        topupCountdownTimer = null;
+        return;
+      }
+      remaining = Math.max(0, remaining - 1);
+      renderTime();
+      if (remaining <= 0) {
+        clearInterval(topupCountdownTimer);
+        topupCountdownTimer = null;
+      }
+    }, 1000);
+  }
+
+  function openTopupQrView(record) {
+    const bank = cfg.vietnamBank || { bankId: "VCB", bankName: "Vietcombank", accountNumber: "9379003810", accountName: "NGUYEN VAN HOANG QUAN" };
+    const igUrl = sanitizeUrl(cfg.socials && cfg.socials.instagram) || "https://instagram.com/quan.psd";
+
+    pendingTopup = record;
+    $("#topup-bank-name").textContent = bank.bankName || bank.bankId;
+    $("#topup-bank-stk").textContent = bank.accountNumber;
+    $("#topup-code-val").textContent = record.code;
+    $("#topup-pay-amount").textContent = `${new Intl.NumberFormat("vi-VN").format(record.vnd)} đ (~$${vndToUsd(record.vnd).toFixed(2)})`;
+    $("#topup-pay-xu").textContent = `${record.xu} Xu`;
+    if ($("#btn-topup-ig-support")) $("#btn-topup-ig-support").href = igUrl;
+
+    if (record.method === "PayPal") {
+      const rate = bank.usdToVndRate || 25000;
+      const usd = (record.vnd / rate).toFixed(2);
+      const username = cfg.paypalMeUsername || "QuanNguyen0117";
+      const paypalUrl = `https://paypal.me/${encodeURIComponent(username)}/${usd}USD`;
+      $("#topup-vietqr-img").hidden = true;
+      $("#topup-paypal-info").hidden = false;
+      $("#topup-paypal-link").href = paypalUrl;
+    } else {
+      $("#topup-paypal-info").hidden = true;
+      $("#topup-vietqr-img").hidden = false;
+      $("#topup-vietqr-img").src = `https://img.vietqr.io/image/${encodeURIComponent(bank.bankId)}-${encodeURIComponent(
+        bank.accountNumber
+      )}-compact2.png?amount=${record.vnd}&addInfo=${encodeURIComponent(record.code)}&accountName=${encodeURIComponent(
+        bank.accountName
+      )}`;
+    }
+
+    $("#topup-select-panel").hidden = true;
+    $("#topup-history-panel").hidden = true;
+    $("#topup-pay-panel").hidden = false;
+    startTopupCountdown(360);
+    if (record.method !== "PayPal") {
+      startTopupAutoPolling(record);
+    }
   }
 
   function renderTopupHistory(user) {
@@ -899,36 +995,45 @@
     if (!getApiBase() || !user) {
       list.innerHTML = `
         <p class="modal-desc" style="margin:0 0 10px;">
-          Sau khi chuyển khoản VietQR hoặc PayPal, vui lòng gửi ảnh biên lai kèm mã <code>NAP...</code> qua Instagram để shop đối soát và gửi link tải LUT riêng cho bạn.
+          Sau khi chuyển khoản đúng nội dung <code>QN...</code>, nếu sau 30 giây hệ thống chưa tự động cộng Xu, bạn bấm nút bên dưới gửi ảnh CK để hỗ trợ cộng thủ công.
         </p>
         <a class="cta-btn cta-primary" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer">
-          Gửi bill qua Instagram (@quan.psd)
+          Hỗ trợ qua Instagram (@quan.psd)
         </a>
       `;
       return;
     }
 
-    const history = user.topupHistory || [];
-    if (history.length === 0) {
-      list.innerHTML = `<p class="modal-desc" style="margin:0;">Chưa có giao dịch quyên góp nào trên tài khoản này.</p>`;
+    const allHistory = user.topupHistory || [];
+    const filtered = allHistory.filter((h) => {
+      const isPending = String(h.status || "").toLowerCase().includes("chờ");
+      return historyFilter === "pending" ? isPending : !isPending;
+    });
+
+    if (filtered.length === 0) {
+      list.innerHTML = `<p class="modal-desc" style="margin:0;">Không có giao dịch nào trong mục "${
+        historyFilter === "pending" ? "Chưa nạp xu" : "Hoàn thành"
+      }".</p>`;
       return;
     }
 
-    list.innerHTML = history
+    list.innerHTML = filtered
       .map((h) => {
         const status = h.status || "Đã duyệt";
         const isPending = status.toLowerCase().includes("chờ");
         const pendingActions = isPending
           ? `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-              <a class="mini-copy-btn" style="text-decoration:none;" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer">Gửi bill IG</a>
+              <button class="mini-copy-btn btn-reopen-qr" data-code="${escapeHtml(h.code)}" data-vnd="${Number(h.vnd || 0)}" data-xu="${Number(h.xu || 0)}" type="button">Mở mã QR</button>
+              <button class="mini-copy-btn btn-recheck-topup" data-code="${escapeHtml(h.code)}" type="button">🔄 Kiểm tra lại</button>
+              <a class="mini-copy-btn" style="text-decoration:none;opacity:0.8;" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer">Gửi bill IG</a>
             </div>`
           : "";
 
         return `
         <div class="checkout-item">
           <div>
-            <strong>${escapeHtml(h.code)} · +${Number(h.xu || 0)} Xu</strong>
-            <div style="font-size:11px;color:#b8b8b8;">${escapeHtml(h.date)} · ${escapeHtml(h.method)} · ${escapeHtml(status)}</div>
+            <strong>+${Number(h.xu || 0)} Xu · ${escapeHtml(h.method)} (${escapeHtml(h.code)})</strong>
+            <div style="font-size:11px;color:#b8b8b8;">${escapeHtml(h.date)} · ${isPending ? "Chưa nạp xu" : "✓ Hoàn thành"}</div>
             ${pendingActions}
           </div>
           <strong>${new Intl.NumberFormat("vi-VN").format(Number(h.vnd || 0))}đ</strong>
@@ -1504,12 +1609,50 @@
 
     $("#topup-modal").addEventListener("change", (e) => {
       if (e.target.name === "topup-pack") {
-        $("#topup-custom-input").hidden = e.target.value !== "custom";
+        const isCustom = e.target.value === "custom";
+        const customWrap = $("#topup-custom-wrap");
+        if (customWrap) customWrap.hidden = !isCustom;
+        if (isCustom && $("#topup-custom-input")) {
+          $("#topup-custom-input").focus();
+        }
         updateTopupPreview();
       }
     });
 
-    $("#topup-custom-input").addEventListener("input", updateTopupPreview);
+    $("#topup-custom-input").addEventListener("input", (e) => {
+      const digits = String(e.target.value || "").replace(/\D/g, "");
+      e.target.value = digits ? new Intl.NumberFormat("vi-VN").format(Number(digits)) : "";
+      updateTopupPreview();
+    });
+
+    $$("[data-histfilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $$("[data-histfilter]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        historyFilter = btn.dataset.histfilter || "paid";
+        renderTopupHistory(getCurrentUser());
+      });
+    });
+
+    $("#btn-copy-topup-stk").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("#topup-bank-stk").textContent.trim());
+        $("#btn-copy-topup-stk").textContent = "Đã copy!";
+        setTimeout(() => {
+          $("#btn-copy-topup-stk").textContent = "Copy";
+        }, 1800);
+      } catch {}
+    });
+
+    $("#btn-copy-topup-code").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("#topup-code-val").textContent.trim());
+        $("#btn-copy-topup-code").textContent = "Đã copy!";
+        setTimeout(() => {
+          $("#btn-copy-topup-code").textContent = "Copy";
+        }, 1800);
+      } catch {}
+    });
 
     $("#btn-topup-execute").addEventListener("click", async () => {
       if (topupInFlight) return;
@@ -1521,7 +1664,7 @@
       }
       const info = getSelectedTopupInfo();
       if (info.vnd < 10000 || info.vnd > 50000000) {
-        errEl.textContent = "Số tiền quyên góp hợp lệ từ 10,000 đến 50,000,000 VND.";
+        errEl.textContent = "Số tiền quyên góp tối thiểu: 10.000 đ.";
         errEl.hidden = false;
         return;
       }
@@ -1538,7 +1681,7 @@
       const execBtn = $("#btn-topup-execute");
       execBtn.disabled = true;
 
-      let code = randomRefCode("NAP");
+      let code = randomRefCode("QN", 10);
       let totalXu = info.xu + info.bonus;
 
       try {
@@ -1560,41 +1703,17 @@
           }
           code = data.code;
           totalXu = Number(data.xu || totalXu);
+          await syncServerSession();
         }
 
-        pendingTopup = { code, vnd: info.vnd, xu: totalXu, method: topupMethod === "paypal" ? "PayPal" : "VietQR" };
-
-        $("#topup-code-val").textContent = code;
-        $("#topup-pay-amount").textContent = `${new Intl.NumberFormat("vi-VN").format(info.vnd)} VND (~$${vndToUsd(
-          info.vnd
-        ).toFixed(2)})`;
-        $("#topup-pay-xu").textContent = `${totalXu} Xu`;
-
+        const record = { code, vnd: info.vnd, xu: totalXu, method: topupMethod === "paypal" ? "PayPal" : "VietQR" };
         if (topupMethod === "paypal") {
           const rate = (cfg.vietnamBank && cfg.vietnamBank.usdToVndRate) || 25000;
           const usd = (info.vnd / rate).toFixed(2);
           const username = cfg.paypalMeUsername || "QuanNguyen0117";
-          const paypalUrl = `https://paypal.me/${encodeURIComponent(username)}/${usd}USD`;
-          $("#topup-vietqr-img").hidden = true;
-          $("#topup-paypal-info").hidden = false;
-          $("#topup-paypal-link").href = paypalUrl;
-          window.open(paypalUrl, "_blank", "noopener,noreferrer");
-        } else {
-          const bank = cfg.vietnamBank || { bankId: "VCB", accountNumber: "9379003810", accountName: "NGUYEN VAN HOANG QUAN" };
-          $("#topup-paypal-info").hidden = true;
-          $("#topup-vietqr-img").hidden = false;
-          $("#topup-vietqr-img").src = `https://img.vietqr.io/image/${encodeURIComponent(bank.bankId)}-${encodeURIComponent(
-            bank.accountNumber
-          )}-compact2.png?amount=${info.vnd}&addInfo=${encodeURIComponent(code)}&accountName=${encodeURIComponent(
-            bank.accountName
-          )}`;
+          window.open(`https://paypal.me/${encodeURIComponent(username)}/${usd}USD`, "_blank", "noopener,noreferrer");
         }
-
-        $("#topup-select-panel").hidden = true;
-        $("#topup-pay-panel").hidden = false;
-        if (topupMethod !== "paypal") {
-          startTopupAutoPolling(pendingTopup);
-        }
+        openTopupQrView(record);
       } catch {
         errEl.textContent = "Lỗi kết nối máy chủ khi tạo mã giao dịch.";
         errEl.hidden = false;
@@ -1609,20 +1728,54 @@
         clearInterval(topupPollTimer);
         topupPollTimer = null;
       }
+      if (topupCountdownTimer) {
+        clearInterval(topupCountdownTimer);
+        topupCountdownTimer = null;
+      }
       $("#topup-pay-panel").hidden = true;
       $("#topup-select-panel").hidden = false;
     });
 
-    $("#btn-topup-confirm-done").addEventListener("click", () => {
-      if (topupPollTimer) {
-        clearInterval(topupPollTimer);
-        topupPollTimer = null;
+    $("#topup-history-list").addEventListener("click", async (e) => {
+      const reopenBtn = e.target.closest(".btn-reopen-qr");
+      if (reopenBtn) {
+        openTopupQrView({
+          code: reopenBtn.dataset.code,
+          vnd: Number(reopenBtn.dataset.vnd || 10000),
+          xu: Number(reopenBtn.dataset.xu || 10),
+          method: "VietQR",
+        });
+        return;
       }
-      pendingTopup = null;
-      $("#topup-pay-panel").hidden = true;
-      $("#topup-history-panel").hidden = false;
-      $$(".topup-tab").forEach((t) => t.classList.toggle("active", t.dataset.topuptab === "history"));
-      renderTopupHistory(getCurrentUser());
+      const btn = e.target.closest(".btn-recheck-topup");
+      if (!btn) return;
+      const code = btn.dataset.code;
+      const apiBase = getApiBase();
+      const token = localStorage.getItem(API_TOKEN_KEY);
+      if (!apiBase || !token || !code) return;
+      btn.textContent = "Đang kiểm tra...";
+      try {
+        const res = await fetch(`${apiBase}/api/check-order?code=${encodeURIComponent(code)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (data && data.paid) {
+          await syncServerSession();
+          const user = getCurrentUser();
+          if (user) {
+            $("#topup-current-xu").textContent = `${Number(user.xuBalance || 0)} Xu`;
+            renderTopupHistory(user);
+          }
+          launchCelebrationEffect();
+        } else {
+          btn.textContent = "Chưa nhận được CK";
+          setTimeout(() => {
+            btn.textContent = "🔄 Kiểm tra lại";
+          }, 2200);
+        }
+      } catch {
+        btn.textContent = "Lỗi kết nối";
+      }
     });
 
     // Terms & Agreement Modal events

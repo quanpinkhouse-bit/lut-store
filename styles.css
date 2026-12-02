@@ -1194,6 +1194,86 @@ body {
   gap: 8px;
 }
 
+.auto-poll-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #a7f3d0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.custom-xu-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.mini-status-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  margin-top: 8px;
+}
+
+.mini-status-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mini-status-title {
+  display: block;
+  font-size: 13px;
+  color: #38bdf8;
+}
+
+.mini-status-sub {
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+@keyframes statusSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.status-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(56, 189, 248, 0.25);
+  border-top-color: #38bdf8;
+  flex-shrink: 0;
+  animation: statusSpin 0.85s linear infinite;
+}
+
+.countdown-pill {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #0f172a;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #ffd166;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.history-subtabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .topup-execute-btn {
   width: 100%;
   margin-top: 12px;

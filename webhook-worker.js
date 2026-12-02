@@ -44,6 +44,82 @@ const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 ngày
 const MAX_FAILED_LOGIN = 5;
 const LOCKOUT_MS = 1000 * 60 * 15; // 15 phút
 
+let schemaInitialized = false;
+async function ensureSchema(db) {
+  if (schemaInitialized) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS users (
+      email TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      tier TEXT NOT NULL DEFAULT 'free' CHECK (tier IN ('free', 'vip')),
+      xu_balance INTEGER NOT NULL DEFAULT 0 CHECK (xu_balance >= 0),
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS owned_luts (
+      email TEXT NOT NULL,
+      lut_id TEXT NOT NULL,
+      purchased_at INTEGER NOT NULL,
+      PRIMARY KEY (email, lut_id)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS topup_intents (
+      code TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      expected_vnd INTEGER NOT NULL CHECK (expected_vnd >= 10000),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+      paid_vnd INTEGER NOT NULL DEFAULT 0,
+      credited_xu INTEGER NOT NULL DEFAULT 0,
+      sepay_tx_id TEXT,
+      created_at INTEGER NOT NULL,
+      paid_at INTEGER
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS sepay_transactions (
+      tx_id TEXT PRIMARY KEY,
+      code TEXT,
+      amount INTEGER NOT NULL,
+      raw_content TEXT,
+      processed_at INTEGER NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS xu_ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL,
+      delta_xu INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      ref_code TEXT,
+      created_at INTEGER NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS download_nonces (
+      nonce_hash TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      lut_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS direct_orders (
+      code TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      lut_ids_json TEXT NOT NULL,
+      expected_vnd INTEGER NOT NULL CHECK (expected_vnd > 0),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+      paid_vnd INTEGER NOT NULL DEFAULT 0,
+      sepay_tx_id TEXT,
+      dl_claimed INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      paid_at INTEGER
+    )`),
+  ]);
+  schemaInitialized = true;
+}
+
 function corsHeaders(request, env) {
   const allowed = env.ALLOWED_ORIGIN || "https://quanpinkhouse-bit.github.io";
   const reqOrigin = request.headers.get("Origin") || "";
@@ -205,6 +281,8 @@ export default {
       );
     }
 
+    await ensureSchema(env.DB);
+
     const url = new URL(request.url);
     const now = Date.now();
 
@@ -350,7 +428,7 @@ export default {
       const expectedXu = calculateXuFromVnd(cleanVnd);
       let code = "";
       for (let attempt = 0; attempt < 5; attempt++) {
-        const candidate = randomCode("NAP", 8);
+        const candidate = randomCode("QN", 10);
         try {
           await env.DB.prepare(
             `INSERT INTO topup_intents (code, email, expected_vnd, status, created_at) VALUES (?, ?, ?, 'pending', ?)`
@@ -408,7 +486,7 @@ export default {
 
       let code = "";
       for (let attempt = 0; attempt < 5; attempt++) {
-        const candidate = randomCode("ORD", 8);
+        const candidate = randomCode("OD", 10);
         try {
           await env.DB.prepare(
             `INSERT INTO direct_orders (code, email, lut_ids_json, expected_vnd, status, sepay_tx_id, dl_claimed, created_at)
@@ -441,7 +519,7 @@ export default {
 
       const code = String(body.code || "").toUpperCase();
       const claimSecret = String(body.claimSecret || "");
-      if (!/^ORD[A-Z2-9]{8}$/.test(code) || claimSecret.length < 16) {
+      if (!/^OD[A-Z2-9]{10}$/.test(code) || claimSecret.length < 16) {
         return Response.json({ paid: false }, { headers });
       }
 
@@ -676,7 +754,7 @@ export default {
         return Response.json({ success: true, ignored: "invalid_tx_or_amount" });
       }
 
-      const codeMatch = content.match(/(?:NAP|ORD)[A-Z2-9]{8}/);
+      const codeMatch = content.match(/(?:QN|OD)[A-Z2-9]{10}/);
       const matchedCode = codeMatch ? codeMatch[0] : null;
 
       // Ghi nhận tx_id nguyên tử: nếu giao dịch ngân hàng này đã xử lý rồi thì bỏ qua ngay (chống cộng trùng)
@@ -691,7 +769,7 @@ export default {
         return Response.json({ success: true, duplicate: true });
       }
 
-      if (matchedCode && matchedCode.startsWith("NAP")) {
+      if (matchedCode && matchedCode.startsWith("QN")) {
         const intent = await env.DB.prepare(
           `SELECT code, email, status FROM topup_intents WHERE code = ?`
         )
@@ -723,7 +801,7 @@ export default {
             }
           }
         }
-      } else if (matchedCode && matchedCode.startsWith("ORD")) {
+      } else if (matchedCode && matchedCode.startsWith("OD")) {
         const order = await env.DB.prepare(
           `SELECT code, email, lut_ids_json, expected_vnd, status, sepay_tx_id FROM direct_orders WHERE code = ?`
         )
@@ -775,7 +853,7 @@ export default {
       if (!session) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
 
       const code = (url.searchParams.get("code") || "").toUpperCase();
-      if (!/^NAP[A-Z2-9]{8}$/.test(code)) {
+      if (!/^QN[A-Z2-9]{10}$/.test(code)) {
         return Response.json({ paid: false }, { headers });
       }
 
