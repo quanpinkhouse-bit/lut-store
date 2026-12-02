@@ -22,10 +22,12 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overflow-x: hidden;
   color: var(--text-white);
   font-family: "Space Mono", monospace;
   background-color: #0b0d14;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Full-bleed atmospheric ocean/sunset background */

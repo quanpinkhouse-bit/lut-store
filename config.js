@@ -19,16 +19,10 @@ window.STORE_CONFIG = {
   // Nút nổi bật phía trên danh sách sản phẩm
   featuredLinks: [
     {
-      title: "Step 1: Follow me on IG",
-      subtitle: "CLICK HERE",
+      title: "Instagram (@quan.psd)",
+      subtitle: "Follow & inbox hỗ trợ đổi Xu / nhận LUT",
       url: "https://www.instagram.com/quan.psd/",
       icon: "instagram",
-    },
-    {
-      title: "Mua LUT bằng CK ngân hàng VN",
-      subtitle: "Mua màu CK ib mình chỉ từ 39K/LUT",
-      url: "https://www.instagram.com/quan.psd/",
-      icon: "bank",
     },
   ],
 
