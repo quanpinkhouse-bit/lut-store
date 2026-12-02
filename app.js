@@ -29,7 +29,8 @@
 
   function formatPriceWithUsd(amountVnd) {
     if (!amountVnd || amountVnd <= 0) return "FREE";
-    return `${formatPrice(amountVnd)} (~$${vndToUsd(amountVnd).toFixed(2)})`;
+    const xu = vndToXu(amountVnd);
+    return `${xu} Xu (~$${vndToUsd(amountVnd).toFixed(2)})`;
   }
 
   function reportRegistration(payload) {
@@ -278,7 +279,7 @@
 
         const priceBadgeHtml = isFree
           ? "FREE"
-          : `${formatPrice(p.price)}<span class="price-usd-sub">~$${vndToUsd(p.price).toFixed(2)}</span>`;
+          : `${vndToXu(p.price)} Xu<span class="price-usd-sub">${formatPrice(p.price)} · ~$${vndToUsd(p.price).toFixed(2)}</span>`;
 
         return `
           <article class="bordered-card product-card">
@@ -407,7 +408,7 @@
 
     $("#checkout-total").textContent =
       total <= 0
-        ? "FREE (0đ)"
+        ? "FREE (0 Xu)"
         : isVip && !isMembershipPurchase
         ? `${formatPriceWithUsd(total)} (VIP -${mCfg.vipDiscountPercent}%)`
         : formatPriceWithUsd(total);
