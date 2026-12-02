@@ -199,7 +199,10 @@
     </section>
 
     <footer class="site-footer">
-      <p>Powered by <strong>LUT Store</strong> · Instant Digital Delivery via PayPal</p>
+      <p>
+        <strong>Quan.NG photography</strong> · Chia sẻ LUT &amp; Ủng hộ Sáng tạo ·
+        <button id="btn-footer-terms" class="terms-link-btn" type="button">Điều khoản &amp; Thỏa thuận</button>
+      </p>
     </footer>
   </main>
 
@@ -509,10 +512,13 @@
 
           <div>
             <h4 class="topup-col-title">Xác nhận</h4>
-            <label class="topup-terms-box">
-              <input id="topup-agree-terms" type="checkbox" checked />
-              <span>Tôi đã đồng ý với <u>Điều khoản &amp; Thỏa thuận</u></span>
-            </label>
+            <div class="topup-terms-box">
+              <label class="topup-terms-check">
+                <input id="topup-agree-terms" type="checkbox" />
+                <span>Tôi đã đọc và đồng ý với</span>
+              </label>
+              <button id="btn-open-terms" class="terms-link-btn" type="button">Điều khoản &amp; Thỏa thuận</button>
+            </div>
             <div id="topup-summary-box" class="xu-wallet-box" style="margin-top:12px;">
               <div class="bank-row">
                 <span>Số tiền quyên góp:</span>
@@ -560,6 +566,71 @@
       <!-- Top-up History Panel -->
       <div id="topup-history-panel" hidden>
         <div id="topup-history-list" class="checkout-items" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Terms & Agreement Modal (Điều khoản & Thỏa thuận Ủng hộ) -->
+  <div id="terms-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog modal-dialog-wide bordered-card" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title">
+      <button class="modal-close" type="button" data-close="terms-modal" aria-label="Đóng">✕</button>
+      <div class="modal-header">
+        <span class="modal-kicker">QUY ĐỊNH CHUNG &amp; MINH BẠCH CỘNG ĐỒNG</span>
+        <h3 id="terms-modal-title" class="modal-title">Điều khoản &amp; Thỏa thuận Ủng hộ</h3>
+      </div>
+
+      <div class="terms-content">
+        <section class="terms-section">
+          <h4>1. Bản chất hoạt động chia sẻ &amp; ủng hộ tự nguyện</h4>
+          <p>
+            Trang thông tin cá nhân <strong>Quan.NG photography</strong> là không gian lưu trữ và chia sẻ các tệp cấu hình màu sắc kỹ thuật số (<code>.cube</code> / LUT) do tác giả tự nghiên cứu, thực nghiệm phục vụ cộng đồng quay dựng phim. Mọi khoản đóng góp (quyên góp / tip) trên trang mang tính chất <strong>tự nguyện ủng hộ kinh phí duy trì</strong> (tên miền, máy chủ lưu trữ, băng thông tải tệp và chi phí thiết bị thử nghiệm), không phải hoạt động huy động vốn hay kêu gọi từ thiện xã hội theo Nghị định 93/2021/NĐ-CP.
+          </p>
+        </section>
+
+        <section class="terms-section">
+          <h4>2. Quy định về điểm ghi nhận nội bộ (“Xu”)</h4>
+          <p>
+            Đơn vị <strong>“Xu”</strong> hiển thị trên trang chỉ là <strong>điểm ghi nhận mức độ đóng góp nội bộ</strong> nhằm tri ân người ủng hộ bằng quyền tải xuống các bộ tệp cấu hình màu (LUT) của tác giả.
+          </p>
+          <ul>
+            <li>“Xu” <strong>không phải</strong> là tiền điện tử, tiền ảo, tài sản ảo hay phương tiện thanh toán theo quy định của Ngân hàng Nhà nước Việt Nam.</li>
+            <li>“Xu” chỉ có giá trị sử dụng một chiều để nhận tài nguyên kỹ thuật số ngay tại trang này; <strong>không có giá trị quy đổi ngược thành tiền mặt</strong>, không thể chuyển nhượng, mua bán hoặc trao đổi giữa các cá nhân dưới bất kỳ hình thức nào.</li>
+          </ul>
+        </section>
+
+        <section class="terms-section">
+          <h4>3. Nguyên tắc tự nguyện &amp; Chính sách đối soát</h4>
+          <p>
+            Người thực hiện ủng hộ xác nhận mình có đầy đủ năng lực hành vi dân sự theo quy định của <strong>Bộ luật Dân sự 2015</strong> và sử dụng nguồn tiền hợp pháp của chính mình.
+          </p>
+          <ul>
+            <li>Do đặc thù tệp dữ liệu số (<code>.cube</code>) không thể thu hồi sau khi đã tải về thiết bị, các khoản ủng hộ đã được hệ thống cấp quyền tải tệp thành công sẽ không hoàn lại.</li>
+            <li>Trong trường hợp chuyển nhầm số tiền, sai nội dung đối soát hoặc gặp sự cố kỹ thuật khi tải tệp, người dùng vui lòng liên hệ kèm biên lai trong vòng <strong>48 giờ</strong> qua Instagram (<code>@quan.psd</code>) hoặc email quản trị để được hỗ trợ xử lý đầy đủ.</li>
+          </ul>
+        </section>
+
+        <section class="terms-section">
+          <h4>4. Quyền sở hữu trí tuệ &amp; Phạm vi sử dụng tệp LUT</h4>
+          <p>
+            Bản quyền các tệp thông số màu thuộc về <strong>Quan.NG photography</strong> theo Luật Sở hữu trí tuệ Việt Nam. Người nhận tệp được phép áp dụng vào các sản phẩm video/hình ảnh cá nhân hoặc dự án sáng tạo hợp pháp của riêng mình; <strong>nghiêm cấm</strong> hành vi sao chép, đóng gói bán lại, chia sẻ công khai tệp gốc <code>.cube</code> hoặc sử dụng vào các nội dung vi phạm pháp luật, thuần phong mỹ tục Việt Nam.
+          </p>
+        </section>
+
+        <section class="terms-section">
+          <h4>5. Bảo vệ dữ liệu cá nhân &amp; Tuân thủ pháp luật</h4>
+          <p>
+            Trang chỉ ghi nhận thông tin tối thiểu do người dùng chủ động cung cấp (tên hiển thị, địa chỉ email nhận tệp và mã tham chiếu giao dịch) nhằm mục đích xác thực quyền tải tệp và hỗ trợ kỹ thuật, tuân thủ <strong>Nghị định 13/2023/NĐ-CP</strong> về bảo vệ dữ liệu cá nhân. Chúng tôi cam kết không bán, trao đổi hoặc tiết lộ thông tin người dùng cho bên thứ ba, trừ trường hợp có yêu cầu hợp pháp từ cơ quan nhà nước có thẩm quyền. Mọi điều khoản tại đây được điều chỉnh bởi pháp luật hiện hành của nước Cộng hòa Xã hội Chủ nghĩa Việt Nam.
+          </p>
+        </section>
+      </div>
+
+      <div class="terms-actions">
+        <button id="btn-accept-terms" class="cta-btn cta-primary" type="button">
+          Tôi đã đọc &amp; Đồng ý với Điều khoản
+        </button>
+        <button class="cta-btn cta-outline" type="button" data-close="terms-modal" style="width:120px;">
+          Đóng
+        </button>
       </div>
     </div>
   </div>

@@ -1117,15 +1117,81 @@ body {
 
 .topup-terms-box {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   padding: 10px;
   border-radius: 6px;
   border: 1.5px dashed #f39c12;
   background: rgba(243, 156, 18, 0.08);
   color: #ffd166;
   font-size: 12px;
+}
+
+.topup-terms-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   cursor: pointer;
+}
+
+.terms-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #fbbf24;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.terms-link-btn:hover {
+  color: #ffffff;
+}
+
+.terms-content {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-right: 6px;
+  margin-bottom: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  padding-top: 12px;
+  padding-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #e2e8f0;
+}
+
+.terms-section + .terms-section {
+  margin-top: 14px;
+}
+
+.terms-section h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: #ffd166;
+}
+
+.terms-section p {
+  margin: 0 0 6px;
+}
+
+.terms-section ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.terms-section li + li {
+  margin-top: 4px;
+}
+
+.terms-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .topup-execute-btn {

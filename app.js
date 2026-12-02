@@ -1625,6 +1625,23 @@
       renderTopupHistory(getCurrentUser());
     });
 
+    // Terms & Agreement Modal events
+    const openTerms = () => openModal("terms-modal");
+    const btnOpenTerms = $("#btn-open-terms");
+    const btnFooterTerms = $("#btn-footer-terms");
+    const btnAcceptTerms = $("#btn-accept-terms");
+    if (btnOpenTerms) btnOpenTerms.addEventListener("click", openTerms);
+    if (btnFooterTerms) btnFooterTerms.addEventListener("click", openTerms);
+    if (btnAcceptTerms) {
+      btnAcceptTerms.addEventListener("click", () => {
+        const agreeBox = $("#topup-agree-terms");
+        if (agreeBox) agreeBox.checked = true;
+        const errEl = $("#topup-error");
+        if (errEl) errEl.hidden = true;
+        closeModal("terms-modal");
+      });
+    }
+
     $$("[data-close]").forEach((btn) => {
       btn.addEventListener("click", () => closeModal(btn.dataset.close));
     });
