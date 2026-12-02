@@ -1,12 +1,12 @@
-// Cấu hình cửa hàng LUT & thanh toán PayPal
-// Bạn chỉ cần sửa các thông tin bên dưới để sử dụng cho shop của mình.
+// Cấu hình cửa hàng LUT & thanh toán bảo mật
+// Không lưu mật khẩu, số dư Xu hay file trả phí trên trình duyệt / thư mục công khai.
 
 window.STORE_CONFIG = {
   brandName: "Quan.NG photography",
   tagline: "Color Grading LUTs & Cinematic Presets (.cube)",
   sectionTitle: "LUT is here",
   currency: "VND",
-  paypalCurrency: "USD", // PayPal thanh toán quy đổi sang USD tự động
+  paypalCurrency: "USD",
 
   // Thông tin mạng xã hội & liên hệ
   socials: {
@@ -26,26 +26,23 @@ window.STORE_CONFIG = {
     },
   ],
 
-  // Cấu hình PayPal
-  // 1. Lấy Client ID tại: https://developer.paypal.com/dashboard/applications
-  //    Để "YOUR_PAYPAL_CLIENT_ID" nếu bạn muốn chạy thử ở chế độ Demo.
-  paypalClientId: "YOUR_PAYPAL_CLIENT_ID",
+  // 1. PayPal Live Client ID (chỉ điền Live Client ID thật từ developer.paypal.com; để trống sẽ ẩn tab PayPal SDK)
+  paypalClientId: "",
 
-  // 2. Tên tài khoản PayPal.me của bạn (ví dụ: https://paypal.me/QuanNguyen0117 -> điền "QuanNguyen0117")
+  // 2. Tên tài khoản PayPal.me nhận thanh toán thật
   paypalMeUsername: "QuanNguyen0117",
 
-  // 3. Email PayPal nhận tiền (hiển thị cho khách khi quét mã / chuyển khoản)
+  // 3. Email PayPal nhận tiền
   paypalEmail: "quanng0117@gmail.com",
 
-  // 4. Cấu hình chuyển khoản ngân hàng Việt Nam (VietQR)
-  // Hỗ trợ mã ngân hàng chuẩn VietQR như: MB, VCB, TCB, ACB, BIDV, VPB, TPB...
+  // 4. Ngân hàng Việt Nam nhận chuyển khoản VietQR thật
   vietnamBank: {
     bankId: "VCB",
     bankName: "Vietcombank",
     accountNumber: "9379003810",
     accountName: "NGUYEN VAN HOANG QUAN",
     usdToVndRate: 25000,
-    // Dán URL Cloudflare Worker (từ file webhook-worker.js) để tự động duyệt VietQR 100%
+    // Dán URL Cloudflare Worker bảo mật (từ webhook-worker.js) để bật Đăng nhập, Ví Xu & Tải file R2 tự động
     // Ví dụ: "https://lut-webhook.yourname.workers.dev"
     webhookApiBase: "",
   },
@@ -54,13 +51,13 @@ window.STORE_CONFIG = {
   membership: {
     vipTitle: "Hội viên VIP (PRO)",
     vipPriceVnd: 490000,
-    vipDiscountPercent: 20, // Giảm 20% cho tất cả LUT trả phí
+    vipDiscountPercent: 20,
   },
 
   // 6. (Tuỳ chọn) Link Google Apps Script Web App để ghi danh sách người đăng ký vào Google Sheets
   googleSheetWebhookUrl: "",
 
-  // Quy đổi: 1,000 VND = 1 Xu (ví dụ $4.00 = 100,000đ = 100 Xu)
+  // Quy đổi: 1,000 VND = 1 Xu
   vndPerXu: 1000,
   topupPackages: [
     { id: "pack-10k", vnd: 10000, xu: 10, bonus: 0, label: "Quyên góp 10,000 VND nhận 10 Xu" },

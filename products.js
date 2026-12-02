@@ -1,5 +1,6 @@
 // Danh sách 15 sản phẩm LUT màu (Quan Collection - Apple Log)
-// Giá tính bằng VNĐ (Việt Nam Đồng). Để 0 nếu là LUT miễn phí.
+// Bảo mật: Chỉ LUT miễn phí mới có đường dẫn công khai trong ./luts/.
+// Toàn bộ 14 LUT trả phí đã được tách khỏi thư mục công khai và chỉ tải qua Server xác thực hoặc gửi riêng sau khi đối soát chuyển khoản.
 
 window.LUT_PRODUCTS = [
   {
@@ -24,7 +25,7 @@ window.LUT_PRODUCTS = [
     description: "Giả lập màu phim điện ảnh 35mm với độ tương phản mượt mà và highlight dịu mắt.",
     palette: ["#2b2d42", "#8d99ae", "#ef233c", "#edf2f4"],
     image: "",
-    downloadUrl: "./luts/2.QNG_CINEMATIC FLIM .cube",
+    downloadUrl: "",
   },
   {
     id: "lut-03-delog-3",
@@ -36,7 +37,7 @@ window.LUT_PRODUCTS = [
     description: "Chuyển đổi Apple Log sang Rec.709 sắc nét, cân bằng màu chuẩn cho mọi bối cảnh.",
     palette: ["#264653", "#2a9d8f", "#e9c46a", "#e76f51"],
     image: "",
-    downloadUrl: "./luts/3.QNG_DELOG 3.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-04-filmlook-2",
@@ -48,7 +49,7 @@ window.LUT_PRODUCTS = [
     description: "Chất phim hoài cổ với vùng shadow sâu và sắc vàng ấm nhẹ nhàng.",
     palette: ["#3d405b", "#81b29a", "#f2cc8f", "#e07a5f"],
     image: "",
-    downloadUrl: "./luts/4.QUAN.NG FLIMLOOK 2.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-05-sunset",
@@ -60,7 +61,7 @@ window.LUT_PRODUCTS = [
     description: "Tăng cường sắc cam hoàng hôn rực rỡ, giữ nguyên chi tiết bầu trời.",
     palette: ["#3d348b", "#7678ed", "#f7b801", "#f35b04"],
     image: "",
-    downloadUrl: "./luts/5.QNG_SUNSET.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-06-sunset-update",
@@ -72,7 +73,7 @@ window.LUT_PRODUCTS = [
     description: "Bản nâng cấp Sunset Orange & Teal tách bạch chủ thể và hậu cảnh cực nét.",
     palette: ["#003049", "#0077b6", "#f77f00", "#fcbf49"],
     image: "",
-    downloadUrl: "./luts/6.QUAN.NG SUNSET UPDATE.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-07-sunset-2",
@@ -84,7 +85,7 @@ window.LUT_PRODUCTS = [
     description: "Tone hoàng hôn chiều tà ấm áp, phù hợp quay biển, rooftop và đường phố.",
     palette: ["#5f0f40", "#9a031e", "#fb8b24", "#ffd166"],
     image: "",
-    downloadUrl: "./luts/7.QUAN.NG SUNSET 2.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-08-dalat-1",
@@ -96,7 +97,7 @@ window.LUT_PRODUCTS = [
     description: "Màu lạnh buổi sáng sớm Đà Lạt, tăng chiều sâu sương mù và bầu trời.",
     palette: ["#1d3557", "#457b9d", "#a8dadc", "#f1faee"],
     image: "",
-    downloadUrl: "./luts/8.QNG_DALAT 1.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-09-dalat-2",
@@ -108,7 +109,7 @@ window.LUT_PRODUCTS = [
     description: "Tone xanh thông trầm ấm kết hợp highlight ngả kem dịu mắt.",
     palette: ["#1b4332", "#2d6a4f", "#d4a373", "#faedcd"],
     image: "",
-    downloadUrl: "./luts/9.QNG_DALAT 2.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-10-dalat-3-6",
@@ -120,7 +121,7 @@ window.LUT_PRODUCTS = [
     description: "Phiên bản Đà Lạt thứ 3 với sắc xanh rừng thông đậm và ánh nắng nhẹ.",
     palette: ["#081c15", "#40916c", "#b7e4c7", "#e9c46a"],
     image: "",
-    downloadUrl: "./luts/10.QNG_DALAT 3_6.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-11-dalat-night-8",
@@ -132,7 +133,7 @@ window.LUT_PRODUCTS = [
     description: "Tối ưu cho cảnh đêm Đà Lạt, giảm nhiễu vùng tối và nổi bật ánh đèn phố.",
     palette: ["#0b090a", "#161a1d", "#ba181b", "#f5cb5c"],
     image: "",
-    downloadUrl: "./luts/11.QNG_DALAT_NIGHT_8.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-12-nature-18",
@@ -144,7 +145,7 @@ window.LUT_PRODUCTS = [
     description: "Làm nổi bật sắc xanh thiên nhiên, cây cối và mặt nước trong trẻo.",
     palette: ["#132a13", "#31572c", "#90a955", "#ecf39e"],
     image: "",
-    downloadUrl: "./luts/12.QNG_nature_18.IMG_0167.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-13-film-1",
@@ -156,7 +157,7 @@ window.LUT_PRODUCTS = [
     description: "Tone phim analog cổ điển, tương phản cân bằng cho vlog và du lịch.",
     palette: ["#22223b", "#4a4e69", "#c9ada7", "#f2e9e4"],
     image: "",
-    downloadUrl: "./luts/13.QNG_FILM_1.IMG_0131.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-14-thailand-10",
@@ -168,7 +169,7 @@ window.LUT_PRODUCTS = [
     description: "Màu nắng nhiệt đới rực rỡ, xanh ngọc và vàng ấm đặc trưng phong cách Thái Lan.",
     palette: ["#0f4c5c", "#e36414", "#fb8b24", "#9a031e"],
     image: "",
-    downloadUrl: "./luts/14.QNG_THAILAND_10.IMG_0841.cube",
+    downloadUrl: "",
   },
   {
     id: "lut-15-cityview",
@@ -180,6 +181,6 @@ window.LUT_PRODUCTS = [
     description: "Tối ưu cho cảnh thành phố, kiến trúc và ánh sáng đô thị hiện đại.",
     palette: ["#14213d", "#fca311", "#e5e5e5", "#000000"],
     image: "",
-    downloadUrl: "./luts/15. QNG_CITYVIEW.cube",
+    downloadUrl: "",
   },
 ];

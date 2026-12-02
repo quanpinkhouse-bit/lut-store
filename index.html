@@ -237,9 +237,9 @@
         <!-- Paid item PayPal options -->
         <div id="paid-checkout-box" hidden>
           <div class="pay-tabs" role="tablist">
-            <button class="pay-tab active" data-paytab="wallet-xu" type="button">Ví Xu</button>
-            <button class="pay-tab" data-paytab="paypal-sdk" type="button">PayPal</button>
-            <button class="pay-tab" data-paytab="paypal-qr" type="button">QR PayPal</button>
+            <button id="tab-btn-wallet-xu" class="pay-tab active" data-paytab="wallet-xu" type="button">Ví Xu</button>
+            <button id="tab-btn-paypal-sdk" class="pay-tab" data-paytab="paypal-sdk" type="button" hidden>PayPal</button>
+            <button id="tab-btn-paypal-qr" class="pay-tab" data-paytab="paypal-qr" type="button">QR PayPal</button>
           </div>
 
           <div id="tab-wallet-xu" class="pay-panel">
@@ -249,7 +249,7 @@
                 <strong id="checkout-xu-balance" style="color:#ffd166;">0 Xu</strong>
               </div>
               <div class="bank-row" style="border-bottom:none;padding-bottom:0;">
-                <span>Cần thanh toán:</span>
+                <span>Cần đổi:</span>
                 <strong id="checkout-xu-cost">0 Xu</strong>
               </div>
             </div>
@@ -258,22 +258,13 @@
                 Đổi Xu tải về
               </button>
               <button id="btn-goto-topup" class="cta-btn cta-outline" type="button">
-                Quyên góp thêm Xu
+                Quyên góp nhận Xu
               </button>
             </div>
           </div>
 
           <div id="tab-paypal-sdk" class="pay-panel" hidden>
             <div id="paypal-button-container"></div>
-            <div id="paypal-demo-box" class="demo-box" hidden>
-              <p class="demo-note">
-                Cổng PayPal trực tiếp chưa gắn <code>paypalClientId</code> Live. Vui lòng dùng <strong>Ví Xu</strong> hoặc <strong>QR PayPal</strong> để xác nhận chuyển khoản (<span id="demo-amount">0 Xu</span>).
-              </p>
-              <button id="btn-demo-paypal" class="paypal-mock-btn" type="button">
-                <span class="pp-logo">Pay<span>Pal</span></span>
-                <span>Chuyển sang QR PayPal</span>
-              </button>
-            </div>
           </div>
 
           <div id="tab-paypal-qr" class="pay-panel" hidden>

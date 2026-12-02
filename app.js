@@ -3,20 +3,36 @@
   const products = window.LUT_PRODUCTS || [];
 
   const CART_KEY = "lut_store_cart_v1";
-  const USERS_KEY = "lut_store_users_v1";
-  const SESSION_KEY = "lut_store_session_v1";
+  const API_TOKEN_KEY = "lut_api_token_v1";
+
+  // Purge any legacy insecure localStorage user/session keys immediately
+  try {
+    localStorage.removeItem("lut_store_users_v1");
+    localStorage.removeItem("lut_store_session_v1");
+  } catch {
+    // Ignore storage access errors
+  }
+
   let cart = loadCart();
   let currentFilter = "all";
   let activeCheckoutItems = [];
   let currentOrderCode = "";
   let paypalSdkLoaded = false;
-  let bankPollTimer = null;
   let topupPollTimer = null;
-  const unlockedLutIds = new Set();
+  let serverUserCache = null;
+  const serverDlTokens = {};
 
-  // DOM helpers
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function getApiBase() {
+    return ((cfg.vietnamBank && cfg.vietnamBank.webhookApiBase) || "").trim().replace(/\/+$/, "");
+  }
+
+  function hasLivePayPalClientId() {
+    const id = (cfg.paypalClientId || "").trim();
+    return Boolean(id && id !== "YOUR_PAYPAL_CLIENT_ID" && id !== "sb");
+  }
 
   function formatPrice(amountVnd) {
     if (!amountVnd || amountVnd <= 0) return "FREE";
@@ -28,14 +44,27 @@
     return Number((amountVnd / rate).toFixed(2));
   }
 
+  function vndToXu(totalVnd) {
+    const vndPerXu = cfg.vndPerXu || 1000;
+    return Math.max(1, Math.round(totalVnd / vndPerXu));
+  }
+
   function formatPriceWithUsd(amountVnd) {
     if (!amountVnd || amountVnd <= 0) return "FREE";
     const xu = vndToXu(amountVnd);
     return `${xu} Xu (~$${vndToUsd(amountVnd).toFixed(2)})`;
   }
 
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function reportRegistration(payload) {
-    // 1. Gửi về Netlify Forms (tự động hoạt động khi host trên Netlify)
     try {
       fetch("/", {
         method: "POST",
@@ -43,10 +72,9 @@
         body: new URLSearchParams({ "form-name": "member-registrations", ...payload }).toString(),
       }).catch(() => {});
     } catch {
-      // Ignore on local file/static server
+      // Ignore on static hosts without form handler
     }
 
-    // 2. Gửi về Google Sheets nếu có cấu hình googleSheetWebhookUrl
     const sheetUrl = (cfg.googleSheetWebhookUrl || "").trim();
     if (sheetUrl) {
       try {
@@ -62,74 +90,41 @@
     }
   }
 
-  function randomHex(bytes = 12) {
-    const arr = new Uint8Array(bytes);
-    crypto.getRandomValues(arr);
-    return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  async function sha256Hex(text) {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  function computeLocalSeal(user) {
-    // Integrity check to deter casual DevTools localStorage tampering
-    const raw = `${user.email}|${user.tier}|${Number(user.xuBalance || 0)}|${(user.ownedLuts || []).length}|qng_seal_2026`;
-    let h = 2166136261;
-    for (let i = 0; i < raw.length; i++) {
-      h ^= raw.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return (h >>> 0).toString(16);
-  }
-
-  function loadUsers() {
-    try {
-      const users = JSON.parse(localStorage.getItem(USERS_KEY) || "[]");
-      let dirty = false;
-      const sanitized = users.map((u) => {
-        const clean = { ...u };
-        if ("password" in clean) {
-          delete clean.password;
-          dirty = true;
-        }
-        if (clean.seal && clean.seal !== computeLocalSeal(clean)) {
-          clean.tier = "free";
-          clean.xuBalance = 0;
-          clean.seal = computeLocalSeal(clean);
-          dirty = true;
-        }
-        return clean;
-      });
-      if (dirty) localStorage.setItem(USERS_KEY, JSON.stringify(sanitized));
-      return sanitized;
-    } catch {
-      return [];
-    }
-  }
-
-  function saveUsers(users) {
-    const sealed = users.map((u) => {
-      const clean = { ...u };
-      delete clean.password;
-      clean.seal = computeLocalSeal(clean);
-      return clean;
-    });
-    localStorage.setItem(USERS_KEY, JSON.stringify(sealed));
-  }
-
+  // Server-only Authentication & Wallet (never stored in localStorage)
   function getCurrentUser() {
-    const email = localStorage.getItem(SESSION_KEY);
-    if (!email) return null;
-    return loadUsers().find((u) => u.email.toLowerCase() === email.toLowerCase()) || null;
+    return getApiBase() ? serverUserCache : null;
   }
 
-  function setSession(email) {
-    if (email) {
-      localStorage.setItem(SESSION_KEY, email);
+  async function syncServerSession() {
+    const apiBase = getApiBase();
+    const token = localStorage.getItem(API_TOKEN_KEY);
+    if (!apiBase || !token) {
+      serverUserCache = null;
+      updateAuthButton();
+      return;
+    }
+    try {
+      const res = await fetch(`${apiBase}/api/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        localStorage.removeItem(API_TOKEN_KEY);
+        serverUserCache = null;
+      } else {
+        serverUserCache = await res.json();
+      }
+    } catch {
+      // Keep current state on transient network error
+    }
+    updateAuthButton();
+  }
+
+  function setSessionToken(apiToken) {
+    if (apiToken) {
+      localStorage.setItem(API_TOKEN_KEY, apiToken);
     } else {
-      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(API_TOKEN_KEY);
+      serverUserCache = null;
     }
     updateAuthButton();
   }
@@ -142,14 +137,26 @@
       labelEl.textContent = "Đăng nhập";
     } else {
       const xu = Number(user.xuBalance || 0);
-      const tag = user.tier === "vip" ? "VIP" : `${xu} Xu`;
+      const tag = user.tier === "vip" ? `VIP · ${xu} Xu` : `${xu} Xu`;
       labelEl.textContent = `${user.name} · ${tag}`;
     }
   }
 
   function openAuthModal() {
     const user = getCurrentUser();
-    $("#auth-error").hidden = true;
+    const errEl = $("#auth-error");
+    errEl.hidden = true;
+
+    if (!getApiBase()) {
+      $("#auth-guest-view").hidden = false;
+      $("#auth-member-view").hidden = true;
+      errEl.textContent =
+        "Để bảo mật thông tin khách hàng, hệ thống Tài khoản & Ví Xu chỉ hoạt động khi kết nối Máy chủ bảo mật (webhookApiBase). Hiện tại bạn có thể Quyên góp qua VietQR / PayPal và gửi bill qua Instagram (@quan.psd) để nhận LUT trực tiếp.";
+      errEl.hidden = false;
+      openModal("auth-modal");
+      return;
+    }
+
     if (user) {
       $("#auth-guest-view").hidden = true;
       $("#auth-member-view").hidden = false;
@@ -183,7 +190,7 @@
     const ordersList = $("#member-orders-list");
     const owned = user.ownedLuts || [];
     if (owned.length === 0) {
-      ordersList.innerHTML = `<p class="modal-desc" style="margin:0;">Bạn chưa sở hữu LUT nào. Hãy chọn LUT miễn phí hoặc mua ngay!</p>`;
+      ordersList.innerHTML = `<p class="modal-desc" style="margin:0;">Bạn chưa sở hữu LUT trả phí nào.</p>`;
     } else {
       ordersList.innerHTML = owned
         .map(
@@ -198,17 +205,25 @@
     }
   }
 
+  // Cart (only stores public product IDs, never prices or balances)
   function loadCart() {
     try {
-      const raw = localStorage.getItem(CART_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const raw = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .map((entry) => {
+          const id = typeof entry === "string" ? entry : entry && entry.id;
+          return products.find((p) => p.id === id && p.price > 0) || null;
+        })
+        .filter(Boolean);
     } catch {
       return [];
     }
   }
 
   function saveCart() {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    const idsOnly = cart.map((item) => item.id);
+    localStorage.setItem(CART_KEY, JSON.stringify(idsOnly));
     updateCartCount();
   }
 
@@ -218,7 +233,7 @@
   }
 
   function addToCart(productId) {
-    const product = products.find((p) => p.id === productId);
+    const product = products.find((p) => p.id === productId && p.price > 0);
     if (!product) return;
     if (!cart.some((item) => item.id === productId)) {
       cart.push(product);
@@ -233,39 +248,30 @@
     renderCartList();
   }
 
-  // Generate procedural cinematic thumbnail SVG when no custom image is set
   function buildThumbnailSvg(product) {
     const [c1, c2, c3, c4] = product.palette || ["#1b263b", "#415a77", "#e07a5f", "#f2cc8f"];
     const shortLabel = product.title.slice(0, 18);
     return `
       <svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
-          <linearGradient id="g-${product.id}" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="${c1}" />
-            <stop offset="48%" stop-color="${c2}" />
-            <stop offset="82%" stop-color="${c3}" />
-            <stop offset="100%" stop-color="${c4}" />
+          <linearGradient id="g-${escapeHtml(product.id)}" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${escapeHtml(c1)}" />
+            <stop offset="48%" stop-color="${escapeHtml(c2)}" />
+            <stop offset="82%" stop-color="${escapeHtml(c3)}" />
+            <stop offset="100%" stop-color="${escapeHtml(c4)}" />
           </linearGradient>
         </defs>
-        <rect width="300" height="300" fill="url(#g-${product.id})" />
-        <circle cx="220" cy="78" r="56" fill="${c4}" opacity="0.35" />
-        <path d="M0 215 Q80 175 160 205 T300 190 L300 300 L0 300 Z" fill="${c1}" opacity="0.72" />
+        <rect width="300" height="300" fill="url(#g-${escapeHtml(product.id)})" />
+        <circle cx="220" cy="78" r="56" fill="${escapeHtml(c4)}" opacity="0.35" />
+        <path d="M0 215 Q80 175 160 205 T300 190 L300 300 L0 300 Z" fill="${escapeHtml(c1)}" opacity="0.72" />
         <rect x="16" y="236" width="268" height="44" rx="6" fill="rgba(0,0,0,0.58)" />
-        <rect x="26" y="246" width="18" height="24" rx="3" fill="${c1}" stroke="#fff" stroke-width="1"/>
-        <rect x="48" y="246" width="18" height="24" rx="3" fill="${c2}" stroke="#fff" stroke-width="1"/>
-        <rect x="70" y="246" width="18" height="24" rx="3" fill="${c3}" stroke="#fff" stroke-width="1"/>
-        <rect x="92" y="246" width="18" height="24" rx="3" fill="${c4}" stroke="#fff" stroke-width="1"/>
+        <rect x="26" y="246" width="18" height="24" rx="3" fill="${escapeHtml(c1)}" stroke="#fff" stroke-width="1"/>
+        <rect x="48" y="246" width="18" height="24" rx="3" fill="${escapeHtml(c2)}" stroke="#fff" stroke-width="1"/>
+        <rect x="70" y="246" width="18" height="24" rx="3" fill="${escapeHtml(c3)}" stroke="#fff" stroke-width="1"/>
+        <rect x="92" y="246" width="18" height="24" rx="3" fill="${escapeHtml(c4)}" stroke="#fff" stroke-width="1"/>
         <text x="122" y="262" fill="#fefefe" font-family="Space Mono, monospace" font-size="11" font-weight="700">${escapeHtml(shortLabel)}</text>
       </svg>
     `;
-  }
-
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
   }
 
   function initProfile() {
@@ -294,7 +300,7 @@
               ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M2 18h20M12 3 2 8h20z"/></svg>`
               : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/></svg>`;
           return `
-            <a class="bordered-card link-btn" href="${escapeHtml(link.url)}" target="_blank" rel="noopener">
+            <a class="bordered-card link-btn" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">
               <span class="link-btn-icon">${iconSvg}</span>
               <span class="link-btn-text">
                 <span class="link-btn-title">${escapeHtml(link.title)}</span>
@@ -358,7 +364,6 @@
       .join("");
   }
 
-  // Modal helpers
   function openModal(id) {
     const el = document.getElementById(id);
     if (el) el.hidden = false;
@@ -367,17 +372,12 @@
   function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
-    if (id === "checkout-modal" && bankPollTimer) {
-      clearInterval(bankPollTimer);
-      bankPollTimer = null;
-    }
     if (id === "topup-modal" && topupPollTimer) {
       clearInterval(topupPollTimer);
       topupPollTimer = null;
     }
   }
 
-  // Cart Modal
   function openCartModal() {
     renderCartList();
     openModal("cart-modal");
@@ -389,8 +389,8 @@
     const checkoutBtn = $("#btn-cart-checkout");
 
     if (cart.length === 0) {
-      listEl.innerHTML = `<p class="modal-desc" style="margin:0;">Giỏ hàng đang trống. Chọn "Buy now" hoặc "+" để thêm LUT.</p>`;
-      totalEl.textContent = "0đ";
+      listEl.innerHTML = `<p class="modal-desc" style="margin:0;">Giỏ hàng đang trống. Chọn "Đổi Xu tải về" hoặc "+" để thêm LUT.</p>`;
+      totalEl.textContent = "0 Xu";
       checkoutBtn.disabled = true;
       checkoutBtn.style.opacity = "0.5";
       return;
@@ -405,7 +405,7 @@
         <div class="checkout-item">
           <div>
             <strong>${escapeHtml(item.title)}</strong>
-            <div style="font-size:11px;color:#b8b8b8;">${formatPrice(item.price)}</div>
+            <div style="font-size:11px;color:#b8b8b8;">${formatPriceWithUsd(item.price)}</div>
           </div>
           <button class="checkout-item-remove" data-remove-id="${escapeHtml(item.id)}" type="button">Xóa</button>
         </div>
@@ -417,9 +417,33 @@
     totalEl.textContent = formatPriceWithUsd(total);
   }
 
-  // Checkout Modal
-  function openCheckout(items) {
-    if (!items || items.length === 0) return;
+  // Canonical price lookup from LUT_PRODUCTS so callers cannot pass manipulated prices
+  function resolveCanonicalItems(rawItems) {
+    const mCfg = cfg.membership || { vipTitle: "Hội viên VIP (PRO)", vipPriceVnd: 490000 };
+    return (rawItems || [])
+      .map((item) => {
+        if (item && item.id === "vip-membership") {
+          return {
+            id: "vip-membership",
+            title: mCfg.vipTitle || "Hội viên VIP (PRO)",
+            price: Number(mCfg.vipPriceVnd || 490000),
+          };
+        }
+        return products.find((p) => p.id === (item && item.id)) || null;
+      })
+      .filter(Boolean);
+  }
+
+  function switchPayTab(target) {
+    $$(".pay-tab").forEach((t) => t.classList.toggle("active", t.dataset.paytab === target));
+    $("#tab-wallet-xu").hidden = target !== "wallet-xu";
+    $("#tab-paypal-sdk").hidden = target !== "paypal-sdk";
+    $("#tab-paypal-qr").hidden = target !== "paypal-qr";
+  }
+
+  function openCheckout(rawItems) {
+    const items = resolveCanonicalItems(rawItems);
+    if (items.length === 0) return;
     activeCheckoutItems = items;
     currentOrderCode = "ORD-" + Math.floor(1000 + Math.random() * 9000);
 
@@ -465,13 +489,22 @@
     } else {
       $("#free-checkout-box").hidden = true;
       $("#paid-checkout-box").hidden = false;
-      $$(".pay-tab").forEach((t) => t.classList.toggle("active", t.dataset.paytab === "wallet-xu"));
-      $("#tab-wallet-xu").hidden = false;
-      $("#tab-paypal-sdk").hidden = true;
-      $("#tab-paypal-qr").hidden = true;
+
+      const livePayPal = hasLivePayPalClientId();
+      const sdkTabBtn = $("#tab-btn-paypal-sdk");
+      if (sdkTabBtn) sdkTabBtn.hidden = !livePayPal;
+
+      // Adjust tab grid columns cleanly based on visible tabs
+      const tabsWrap = $("#paid-checkout-box .pay-tabs");
+      if (tabsWrap) {
+        tabsWrap.style.gridTemplateColumns = livePayPal ? "repeat(3, 1fr)" : "repeat(2, 1fr)";
+      }
+
       setupXuWallet(total);
-      setupPayPalCheckout(total);
+      if (livePayPal) setupPayPalCheckout(total);
       setupPayPalQr(total);
+
+      switchPayTab(getApiBase() ? "wallet-xu" : "paypal-qr");
     }
 
     openModal("checkout-modal");
@@ -492,19 +525,12 @@
 
   function setupPayPalCheckout(totalVnd) {
     const container = $("#paypal-button-container");
-    const demoBox = $("#paypal-demo-box");
     const clientId = (cfg.paypalClientId || "").trim();
     const totalUsd = vndToUsd(totalVnd);
-
-    $("#demo-amount").textContent = `${vndToXu(totalVnd)} Xu (~$${totalUsd.toFixed(2)})`;
     container.innerHTML = "";
 
-    if (!clientId || clientId === "YOUR_PAYPAL_CLIENT_ID") {
-      demoBox.hidden = false;
-      return;
-    }
+    if (!hasLivePayPalClientId()) return;
 
-    demoBox.hidden = true;
     const renderButtons = () => {
       if (!window.paypal) return;
       window.paypal
@@ -528,12 +554,13 @@
           },
           onApprove: (_data, actions) => {
             return actions.order.capture().then((details) => {
-              completeOrder(details.id || currentOrderCode, "PayPal Checkout");
+              // Require server verification before delivering paid files; otherwise route to IG receipt confirmation
+              completeOrder(details.id || currentOrderCode, "PayPal Checkout", !getApiBase());
             });
           },
           onError: () => {
             const errEl = $("#checkout-error");
-            errEl.textContent = "Không thể khởi tạo thanh toán PayPal. Hãy kiểm tra Client ID hoặc dùng Mã QR PayPal.";
+            errEl.textContent = "Không thể khởi tạo thanh toán PayPal. Vui lòng dùng QR PayPal hoặc Ví Xu.";
             errEl.hidden = false;
           },
         })
@@ -553,9 +580,6 @@
       paypalSdkLoaded = true;
       renderButtons();
     };
-    script.onerror = () => {
-      demoBox.hidden = false;
-    };
     document.head.appendChild(script);
   }
 
@@ -573,7 +597,6 @@
     const ctx = canvas.getContext("2d");
     drawFallbackQrCard(ctx, canvas.width, canvas.height, username, totalUsd);
 
-    // Load real scannable QR image onto canvas when online
     const qrImg = new Image();
     qrImg.crossOrigin = "anonymous";
     qrImg.onload = () => {
@@ -606,69 +629,6 @@
     ctx.fillText(currentOrderCode, w / 2, 152);
   }
 
-  function setupBankTransfer(totalVnd) {
-    const bank = cfg.vietnamBank || {
-      bankId: "VCB",
-      bankName: "Vietcombank",
-      accountNumber: "9379003810",
-      accountName: "NGUYEN VAN HOANG QUAN",
-      usdToVndRate: 25000,
-    };
-    const vndAmount = Math.round(totalVnd);
-    const vndFormatted = formatPrice(vndAmount);
-
-    $("#bank-name-val").textContent = bank.bankName || bank.bankId;
-    $("#bank-stk-val").textContent = bank.accountNumber;
-    $("#bank-owner-val").textContent = bank.accountName;
-    $("#bank-vnd-val").textContent = vndFormatted;
-    $("#bank-memo-val").textContent = currentOrderCode;
-
-    const qrUrl = `https://img.vietqr.io/image/${encodeURIComponent(
-      bank.bankId
-    )}-${encodeURIComponent(bank.accountNumber)}-compact2.png?amount=${vndAmount}&addInfo=${encodeURIComponent(
-      currentOrderCode
-    )}&accountName=${encodeURIComponent(bank.accountName)}`;
-
-    const imgEl = $("#vietqr-img");
-    imgEl.src = qrUrl;
-    imgEl.onerror = () => {
-      imgEl.alt = `${bank.bankId} - ${bank.accountNumber} - ${vndFormatted}`;
-    };
-
-    // Tự động kiểm tra thanh toán nếu đã cấu hình webhookApiBase (SePay + Cloudflare Worker)
-    if (bankPollTimer) {
-      clearInterval(bankPollTimer);
-      bankPollTimer = null;
-    }
-    const apiBase = (bank.webhookApiBase || "").trim().replace(/\/+$/, "");
-    if (apiBase) {
-      const orderCode = currentOrderCode;
-      bankPollTimer = setInterval(async () => {
-        if ($("#checkout-modal").hidden || currentOrderCode !== orderCode) {
-          clearInterval(bankPollTimer);
-          bankPollTimer = null;
-          return;
-        }
-        try {
-          const res = await fetch(`${apiBase}/api/check-order?code=${encodeURIComponent(orderCode)}`);
-          const data = await res.json();
-          if (data && data.paid) {
-            clearInterval(bankPollTimer);
-            bankPollTimer = null;
-            completeOrder(orderCode, "VietQR Tự động (SePay)", false);
-          }
-        } catch {
-          // Ignore transient network errors while polling
-        }
-      }, 3000);
-    }
-  }
-
-  function vndToXu(totalVnd) {
-    const vndPerXu = cfg.vndPerXu || 1000;
-    return Math.max(1, Math.round(totalVnd / vndPerXu));
-  }
-
   function setupXuWallet(totalVnd) {
     const user = getCurrentUser();
     const balance = user ? Number(user.xuBalance || 0) : 0;
@@ -678,7 +638,10 @@
 
     const payBtn = $("#btn-pay-xu");
     payBtn.dataset.costXu = String(costXu);
-    if (!user) {
+
+    if (!getApiBase()) {
+      payBtn.textContent = "Quyên góp qua VietQR / IG";
+    } else if (!user) {
       payBtn.textContent = "Đăng nhập để đổi Xu";
     } else if (balance < costXu) {
       payBtn.textContent = `Thiếu ${costXu - balance} Xu`;
@@ -687,21 +650,13 @@
     }
   }
 
-  // Top-up Xu Modal logic
+  // Top-up / Quyên góp Modal (works for VietQR & PayPal receipt verification, or automatic SePay via Worker)
   let topupMethod = "qr";
   let pendingTopup = null;
 
   function openTopupModal() {
     const user = getCurrentUser();
-    if (!user) {
-      openAuthModal();
-      const errEl = $("#auth-error");
-      errEl.textContent = "Vui lòng đăng nhập hoặc đăng ký tài khoản trước khi quyên góp.";
-      errEl.hidden = false;
-      return;
-    }
-
-    $("#topup-current-xu").textContent = `${Number(user.xuBalance || 0)} Xu`;
+    $("#topup-current-xu").textContent = `${user ? Number(user.xuBalance || 0) : 0} Xu`;
     $("#topup-error").hidden = true;
     $("#topup-select-panel").hidden = false;
     $("#topup-pay-panel").hidden = true;
@@ -760,14 +715,26 @@
 
   function renderTopupHistory(user) {
     const list = $("#topup-history-list");
-    const history = user.topupHistory || [];
-    if (history.length === 0) {
-      list.innerHTML = `<p class="modal-desc" style="margin:0;">Chưa có giao dịch quyên góp nào.</p>`;
+    if (!getApiBase() || !user) {
+      const igUrl = (cfg.socials && cfg.socials.instagram) || "https://instagram.com/quan.psd";
+      list.innerHTML = `
+        <p class="modal-desc" style="margin:0 0 10px;">
+          Sau khi chuyển khoản VietQR hoặc PayPal, vui lòng gửi ảnh biên lai kèm mã <code>NAP-XXXX</code> qua Instagram để shop đối soát và gửi link tải LUT riêng cho bạn.
+        </p>
+        <a class="cta-btn cta-primary" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer">
+          Gửi bill qua Instagram (@quan.psd)
+        </a>
+      `;
       return;
     }
-    const igUrl = (cfg.socials && cfg.socials.instagram) || "https://instagram.com/quan.psd";
-    const apiBase = ((cfg.vietnamBank && cfg.vietnamBank.webhookApiBase) || "").trim().replace(/\/+$/, "");
 
+    const history = user.topupHistory || [];
+    if (history.length === 0) {
+      list.innerHTML = `<p class="modal-desc" style="margin:0;">Chưa có giao dịch quyên góp nào trên tài khoản này.</p>`;
+      return;
+    }
+
+    const igUrl = (cfg.socials && cfg.socials.instagram) || "https://instagram.com/quan.psd";
     list.innerHTML = history
       .slice()
       .reverse()
@@ -776,60 +743,22 @@
         const isPending = status.toLowerCase().includes("chờ");
         const pendingActions = isPending
           ? `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-              <a class="mini-copy-btn" style="text-decoration:none;" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener">Gửi bill IG</a>
-              ${
-                apiBase
-                  ? `<button class="mini-copy-btn btn-recheck-topup" data-code="${escapeHtml(h.code)}" type="button">Kiểm tra tự động</button>`
-                  : ""
-              }
+              <a class="mini-copy-btn" style="text-decoration:none;" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer">Gửi bill IG</a>
             </div>`
           : "";
 
         return `
         <div class="checkout-item">
           <div>
-            <strong>${escapeHtml(h.code)} · +${h.xu} Xu</strong>
+            <strong>${escapeHtml(h.code)} · +${Number(h.xu || 0)} Xu</strong>
             <div style="font-size:11px;color:#b8b8b8;">${escapeHtml(h.date)} · ${escapeHtml(h.method)} · ${escapeHtml(status)}</div>
             ${pendingActions}
           </div>
-          <strong>${new Intl.NumberFormat("vi-VN").format(h.vnd)}đ</strong>
+          <strong>${new Intl.NumberFormat("vi-VN").format(Number(h.vnd || 0))}đ</strong>
         </div>
       `;
       })
       .join("");
-  }
-
-  function approveTopupForCurrentUser(topupRecord, methodLabel) {
-    const user = getCurrentUser();
-    if (!user || !topupRecord) return false;
-    const users = loadUsers();
-    const idx = users.findIndex((u) => u.email.toLowerCase() === user.email.toLowerCase());
-    if (idx === -1) return false;
-
-    users[idx].topupHistory = users[idx].topupHistory || [];
-    const existingIdx = users[idx].topupHistory.findIndex((h) => h.code === topupRecord.code);
-    if (existingIdx !== -1 && users[idx].topupHistory[existingIdx].status === "Đã duyệt (Tự động)") {
-      return false;
-    }
-
-    users[idx].xuBalance = Number(users[idx].xuBalance || 0) + Number(topupRecord.xu || 0);
-    if (existingIdx !== -1) {
-      users[idx].topupHistory[existingIdx].status = "Đã duyệt (Tự động)";
-    } else {
-      users[idx].topupHistory.push({
-        ...topupRecord,
-        method: methodLabel || topupRecord.method,
-        status: "Đã duyệt (Tự động)",
-        date: new Date().toLocaleString("vi-VN"),
-      });
-    }
-
-    saveUsers(users);
-    updateAuthButton();
-    $("#topup-current-xu").textContent = `${users[idx].xuBalance} Xu`;
-    renderTopupHistory(users[idx]);
-    launchCelebrationEffect();
-    return true;
   }
 
   function startTopupAutoPolling(topupRecord) {
@@ -837,7 +766,7 @@
       clearInterval(topupPollTimer);
       topupPollTimer = null;
     }
-    const apiBase = ((cfg.vietnamBank && cfg.vietnamBank.webhookApiBase) || "").trim().replace(/\/+$/, "");
+    const apiBase = getApiBase();
     if (!apiBase || !topupRecord) return;
 
     topupPollTimer = setInterval(async () => {
@@ -852,8 +781,14 @@
         if (data && data.paid) {
           clearInterval(topupPollTimer);
           topupPollTimer = null;
-          approveTopupForCurrentUser(topupRecord, "VietQR Tự động (SePay)");
           pendingTopup = null;
+          await syncServerSession();
+          const user = getCurrentUser();
+          if (user) {
+            $("#topup-current-xu").textContent = `${Number(user.xuBalance || 0)} Xu`;
+            renderTopupHistory(user);
+          }
+          launchCelebrationEffect();
           $("#topup-pay-panel").hidden = true;
           $("#topup-history-panel").hidden = false;
           $$(".topup-tab").forEach((t) => t.classList.toggle("active", t.dataset.topuptab === "history"));
@@ -876,7 +811,7 @@
     const particles = [];
 
     for (let i = 0; i < 110; i++) {
-      const angle = (Math.random() * Math.PI) + Math.PI; // upward fan
+      const angle = Math.random() * Math.PI + Math.PI;
       const speed = 5 + Math.random() * 10;
       particles.push({
         x: canvas.width * (0.25 + Math.random() * 0.5),
@@ -899,7 +834,7 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       particles.forEach((p) => {
-        p.vy += 0.26; // gravity
+        p.vy += 0.26;
         p.vx *= 0.99;
         p.x += p.vx;
         p.y += p.vy;
@@ -937,21 +872,21 @@
 
     if (isPendingApproval) {
       if (badgeEl) {
-        badgeEl.textContent = "⏳ ĐANG CHỜ XÁC NHẬN THANH TOÁN";
+        badgeEl.textContent = "⏳ ĐANG CHỜ ĐỐI SOÁT CHUYỂN KHOẢN";
         badgeEl.style.background = "#f59e0b";
       }
-      if (headingEl) headingEl.textContent = "Đã ghi nhận đơn hàng!";
+      if (headingEl) headingEl.textContent = "Đã ghi nhận mã đơn!";
 
       $("#success-summary").innerHTML = `
-        Mã đơn hàng: <strong>${escapeHtml(orderId)}</strong><br/>
+        Mã đơn: <strong>${escapeHtml(orderId)}</strong><br/>
         Phương thức: <strong>${escapeHtml(methodLabel)}</strong><br/>
         Email nhận LUT: <strong>${escapeHtml(email)}</strong><br/><br/>
-        Vui lòng gửi ảnh chụp biên lai chuyển khoản kèm mã <strong>${escapeHtml(orderId)}</strong> qua Instagram để shop kiểm tra và mở link tải cho bạn nhé!
+        Vui lòng gửi ảnh biên lai chuyển khoản kèm mã <strong>${escapeHtml(orderId)}</strong> qua Instagram để shop đối soát và gửi link tải file <code>.cube</code> riêng cho bạn!
       `;
 
       const igUrl = (cfg.socials && cfg.socials.instagram) || "https://instagram.com/quan.psd";
       $("#success-downloads").innerHTML = `
-        <a class="cta-btn cta-primary" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener">
+        <a class="cta-btn cta-primary" href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer">
           Gửi ảnh bill qua Instagram (@quan.psd)
         </a>
       `;
@@ -959,76 +894,45 @@
     }
 
     if (badgeEl) {
-      badgeEl.textContent = "✓ THANH TOÁN THÀNH CÔNG";
+      badgeEl.textContent = "✓ HOÀN TẤT";
       badgeEl.style.background = "#10b981";
     }
-    if (headingEl) headingEl.textContent = "Cảm ơn bạn đã đặt hàng!";
+    if (headingEl) headingEl.textContent = "Sẵn sàng tải file!";
 
     $("#success-summary").innerHTML = `
-      Mã đơn hàng: <strong>${escapeHtml(orderId)}</strong><br/>
+      Mã đơn: <strong>${escapeHtml(orderId)}</strong><br/>
       Phương thức: <strong>${escapeHtml(methodLabel)}</strong><br/>
-      Link tải đã được chuẩn bị cho email: <strong>${escapeHtml(email)}</strong>
+      Email: <strong>${escapeHtml(email)}</strong>
     `;
 
     const hasVipUpgrade = activeCheckoutItems.some((i) => i.id === "vip-membership");
     const lutItems = activeCheckoutItems.filter((i) => i.id !== "vip-membership");
 
-    // Persist VIP upgrade & owned LUTs for logged-in user
-    const user = getCurrentUser();
-    if (user) {
-      const users = loadUsers();
-      const idx = users.findIndex((u) => u.email.toLowerCase() === user.email.toLowerCase());
-      if (idx !== -1) {
-        if (hasVipUpgrade) users[idx].tier = "vip";
-        const existing = users[idx].ownedLuts || [];
-        lutItems.forEach((lut) => {
-          if (!existing.some((e) => e.id === lut.id)) {
-            existing.push({ id: lut.id, title: lut.title });
-          }
-        });
-        users[idx].ownedLuts = existing;
-        saveUsers(users);
-        updateAuthButton();
-      }
-    }
-
-    lutItems.forEach((lut) => {
-      unlockedLutIds.add(lut.id);
-    });
-
-    $("#success-downloads").innerHTML = hasVipUpgrade && lutItems.length === 0
-      ? `<p class="success-text" style="margin:0;">Tài khoản của bạn đã được nâng cấp lên <strong>Hội viên VIP</strong>!</p>`
-      : lutItems
-          .map(
-            (item) => `
+    $("#success-downloads").innerHTML =
+      hasVipUpgrade && lutItems.length === 0
+        ? `<p class="success-text" style="margin:0;">Tài khoản của bạn đã được nâng cấp lên <strong>Hội viên VIP</strong>!</p>`
+        : lutItems
+            .map(
+              (item) => `
             <button class="cta-btn cta-primary btn-download-lut" data-lut-id="${escapeHtml(item.id)}" type="button">
               ⬇ Tải ${escapeHtml(item.title)} (.cube)
             </button>
           `
-          )
-          .join("");
+            )
+            .join("");
 
-    // Clear purchased items from cart
     const purchasedIds = new Set(activeCheckoutItems.map((i) => i.id));
     cart = cart.filter((item) => !purchasedIds.has(item.id));
     saveCart();
     launchCelebrationEffect();
   }
 
-  function triggerLutDownload(lutId) {
+  async function triggerLutDownload(lutId) {
     const item = products.find((p) => p.id === lutId);
     if (!item) return;
 
-    if (Number(item.price || 0) > 0) {
-      const user = getCurrentUser();
-      const ownsInAccount = user && (user.ownedLuts || []).some((o) => o.id === lutId);
-      if (!unlockedLutIds.has(lutId) && !ownsInAccount) {
-        alert("Vui lòng hoàn tất đổi Xu hoặc xác nhận thanh toán trước khi tải file này.");
-        return;
-      }
-    }
-
-    if (item.downloadUrl) {
+    // 1. Free LUT: download directly from ./luts/
+    if (Number(item.price || 0) <= 0 && item.downloadUrl) {
       const a = document.createElement("a");
       a.href = encodeURI(item.downloadUrl);
       a.download = item.downloadUrl.split("/").pop() || `${item.id}.cube`;
@@ -1038,33 +942,50 @@
       return;
     }
 
-    // Generate a valid sample 3D .cube LUT file for instant testing
-    const cubeContent = [
-      `TITLE "${item.title}"`,
-      `# Generated by LUT Store`,
-      `LUT_3D_SIZE 2`,
-      `0.000000 0.000000 0.000000`,
-      `1.000000 0.020000 0.000000`,
-      `0.000000 1.000000 0.020000`,
-      `1.000000 1.000000 0.040000`,
-      `0.020000 0.000000 1.000000`,
-      `1.000000 0.040000 1.000000`,
-      `0.020000 1.000000 1.000000`,
-      `1.000000 1.000000 1.000000`,
-    ].join("\n");
+    // 2. Paid LUT: NEVER exposed publicly; requires server-signed download token
+    const apiBase = getApiBase();
+    if (!apiBase) {
+      alert("File trả phí được bảo vệ riêng. Vui lòng gửi biên lai qua Instagram (@quan.psd) để nhận link tải.");
+      return;
+    }
 
-    const blob = new Blob([cubeContent], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
+    let dlToken = serverDlTokens[lutId];
+    if (!dlToken) {
+      const authToken = localStorage.getItem(API_TOKEN_KEY);
+      if (authToken) {
+        try {
+          const res = await fetch(`${apiBase}/api/download-token`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${authToken}`,
+            },
+            body: JSON.stringify({ lutId }),
+          });
+          const data = await res.json();
+          if (res.ok && data.token) {
+            dlToken = data.token;
+            serverDlTokens[lutId] = dlToken;
+          }
+        } catch {
+          // Ignore network error
+        }
+      }
+    }
+
+    if (!dlToken) {
+      alert("Không tìm thấy quyền tải hợp lệ trên máy chủ cho file này.");
+      return;
+    }
+
     const a = document.createElement("a");
-    a.href = url;
-    a.download = `${item.id}.cube`;
+    a.href = `${apiBase}/api/download?id=${encodeURIComponent(lutId)}&token=${encodeURIComponent(dlToken)}`;
+    a.download = `${lutId}.cube`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
   }
 
-  // Event Listeners
   function bindEvents() {
     $$(".filter-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1098,7 +1019,7 @@
       if (cart.length > 0) {
         openCheckout(cart);
       } else {
-        openCartModal();
+        openTopupModal();
       }
     });
 
@@ -1117,45 +1038,68 @@
       e.preventDefault();
       const email = $("#subscribe-email").value.trim();
       if (!email) return;
-      $("#subscribe-msg").textContent = `Đã đăng ký thành công cho ${email}!`;
+      reportRegistration({ name: "Subscriber", email, registeredAt: new Date().toISOString() });
+      $("#subscribe-msg").textContent = `Đã đăng ký nhận thông báo cho ${email}!`;
       $("#subscribe-msg").hidden = false;
       $("#subscribe-email").value = "";
     });
 
     $$(".pay-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
-        $$(".pay-tab").forEach((t) => t.classList.remove("active"));
-        tab.classList.add("active");
-        const target = tab.dataset.paytab;
-        $("#tab-paypal-sdk").hidden = target !== "paypal-sdk";
-        $("#tab-paypal-qr").hidden = target !== "paypal-qr";
-        $("#tab-wallet-xu").hidden = target !== "wallet-xu";
+        switchPayTab(tab.dataset.paytab);
       });
     });
 
-    $("#btn-pay-xu").addEventListener("click", () => {
+    $("#btn-pay-xu").addEventListener("click", async () => {
+      const apiBase = getApiBase();
+      if (!apiBase) {
+        closeModal("checkout-modal");
+        openTopupModal();
+        return;
+      }
+
       const user = getCurrentUser();
       if (!user) {
         closeModal("checkout-modal");
         openAuthModal();
         return;
       }
-      const costXu = Number($("#btn-pay-xu").dataset.costXu || 0);
-      const balance = Number(user.xuBalance || 0);
-      if (balance < costXu) {
-        const errEl = $("#checkout-error");
-        errEl.textContent = `Số dư Xu không đủ (${balance}/${costXu} Xu). Hãy bấm "Quyên góp thêm Xu".`;
-        errEl.hidden = false;
-        return;
-      }
-      const users = loadUsers();
-      const idx = users.findIndex((u) => u.email.toLowerCase() === user.email.toLowerCase());
-      if (idx !== -1) {
-        users[idx].xuBalance = balance - costXu;
-        saveUsers(users);
+
+      if (!validateEmailInput()) return;
+
+      const token = localStorage.getItem(API_TOKEN_KEY);
+      const lutIds = activeCheckoutItems.map((i) => i.id);
+      try {
+        const res = await fetch(`${apiBase}/api/redeem-xu`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ lutIds }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const errEl = $("#checkout-error");
+          errEl.textContent = data.error || "Không thể đổi Xu trên máy chủ.";
+          errEl.hidden = false;
+          return;
+        }
+        if (serverUserCache) {
+          serverUserCache.xuBalance = data.xuBalance;
+          serverUserCache.tier = data.tier || serverUserCache.tier;
+          serverUserCache.ownedLuts = data.ownedLuts;
+        }
+        if (data.dlTokens) {
+          Object.assign(serverDlTokens, data.dlTokens);
+        }
         updateAuthButton();
+        completeOrder(currentOrderCode, "Đổi Xu (Máy chủ xác thực)", false);
+      } catch {
+        const errEl = $("#checkout-error");
+        errEl.textContent = "Lỗi kết nối máy chủ xác thực Xu.";
+        errEl.hidden = false;
       }
-      completeOrder(currentOrderCode, `Đổi Xu (-${costXu} Xu)`);
     });
 
     $("#btn-goto-topup").addEventListener("click", () => {
@@ -1164,19 +1108,13 @@
     });
 
     $("#btn-free-download").addEventListener("click", () => {
+      if (activeCheckoutItems.length === 0) return;
       if (!activeCheckoutItems.every((i) => Number(i.price || 0) <= 0)) return;
-      completeOrder(currentOrderCode, "Miễn phí (Free)");
-    });
-
-    $("#btn-demo-paypal").addEventListener("click", () => {
-      $$(".pay-tab").forEach((t) => t.classList.toggle("active", t.dataset.paytab === "paypal-qr"));
-      $("#tab-wallet-xu").hidden = true;
-      $("#tab-paypal-sdk").hidden = true;
-      $("#tab-paypal-qr").hidden = false;
+      completeOrder(currentOrderCode, "Miễn phí (Free)", false);
     });
 
     $("#btn-confirm-qr").addEventListener("click", () => {
-      completeOrder(currentOrderCode, "Mã QR PayPal / PayPal.me", true);
+      completeOrder(currentOrderCode, "QR PayPal / PayPal.me", true);
     });
 
     $("#btn-copy-paypal").addEventListener("click", async () => {
@@ -1197,7 +1135,7 @@
       if (dlBtn) triggerLutDownload(dlBtn.dataset.lutId);
     });
 
-    // Auth & Membership events
+    // Auth & Membership events (Server-only)
     $("#btn-auth").addEventListener("click", openAuthModal);
 
     $$(".auth-tab").forEach((tab) => {
@@ -1208,23 +1146,23 @@
         $("#login-form").hidden = !isLogin;
         $("#register-form").hidden = isLogin;
         $("#auth-modal-title").textContent = isLogin ? "Đăng nhập" : "Đăng ký hội viên";
-        $("#auth-error").hidden = true;
+        if (getApiBase()) $("#auth-error").hidden = true;
       });
     });
 
     $("#register-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const name = $("#reg-name").value.trim();
-      const email = $("#reg-email").value.trim().toLowerCase();
-      const password = $("#reg-password").value;
       const errEl = $("#auth-error");
-
-      const users = loadUsers();
-      if (users.some((u) => u.email.toLowerCase() === email)) {
-        errEl.textContent = "Email này đã được đăng ký. Vui lòng đăng nhập.";
+      const apiBase = getApiBase();
+      if (!apiBase) {
+        errEl.textContent = "Chưa kết nối máy chủ bảo mật (webhookApiBase). Không tạo tài khoản cục bộ trên trình duyệt.";
         errEl.hidden = false;
         return;
       }
+
+      const name = $("#reg-name").value.trim();
+      const email = $("#reg-email").value.trim().toLowerCase();
+      const password = $("#reg-password").value;
 
       if (password.length < 6 || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
         errEl.textContent = "Mật khẩu phải có tối thiểu 6 ký tự gồm cả chữ và số.";
@@ -1232,43 +1170,67 @@
         return;
       }
 
-      const salt = randomHex(16);
-      const passwordHash = await sha256Hex(`${salt}:${password}`);
-      users.push({ name, email, salt, passwordHash, tier: "free", xuBalance: 0, ownedLuts: [], topupHistory: [] });
-      saveUsers(users);
-      setSession(email);
-      reportRegistration({ name, email, registeredAt: new Date().toISOString() });
-      $("#register-form").reset();
-      openAuthModal();
+      try {
+        const res = await fetch(`${apiBase}/api/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, email, password }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || "Đăng ký thất bại.";
+          errEl.hidden = false;
+          return;
+        }
+        serverUserCache = data.user;
+        setSessionToken(data.token);
+        reportRegistration({ name, email, registeredAt: new Date().toISOString() });
+        $("#register-form").reset();
+        openAuthModal();
+      } catch {
+        errEl.textContent = "Không kết nối được máy chủ đăng ký.";
+        errEl.hidden = false;
+      }
     });
 
     $("#login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = $("#login-email").value.trim().toLowerCase();
-      const password = $("#login-password").value;
       const errEl = $("#auth-error");
-
-      const user = loadUsers().find((u) => u.email.toLowerCase() === email);
-      let valid = false;
-      if (user && user.passwordHash && user.salt) {
-        const candidateHash = await sha256Hex(`${user.salt}:${password}`);
-        valid = candidateHash === user.passwordHash;
-      }
-
-      if (!valid) {
-        errEl.textContent = "Email hoặc mật khẩu không đúng.";
+      const apiBase = getApiBase();
+      if (!apiBase) {
+        errEl.textContent = "Chưa kết nối máy chủ bảo mật (webhookApiBase).";
         errEl.hidden = false;
         return;
       }
 
-      setSession(user.email);
-      $("#login-form").reset();
-      openAuthModal();
+      const email = $("#login-email").value.trim().toLowerCase();
+      const password = $("#login-password").value;
+
+      try {
+        const res = await fetch(`${apiBase}/api/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || "Email hoặc mật khẩu không đúng.";
+          errEl.hidden = false;
+          return;
+        }
+        serverUserCache = data.user;
+        setSessionToken(data.token);
+        $("#login-form").reset();
+        openAuthModal();
+      } catch {
+        errEl.textContent = "Không kết nối được máy chủ đăng nhập.";
+        errEl.hidden = false;
+      }
     });
 
     $("#btn-logout").addEventListener("click", () => {
-      setSession(null);
-      openAuthModal();
+      setSessionToken(null);
+      closeModal("auth-modal");
     });
 
     $("#btn-upgrade-vip").addEventListener("click", () => {
@@ -1288,7 +1250,7 @@
       if (dlBtn) triggerLutDownload(dlBtn.dataset.lutId);
     });
 
-    // Top-up Xu modal events
+    // Top-up / Quyên góp events
     $("#btn-topup").addEventListener("click", openTopupModal);
     $("#btn-member-topup").addEventListener("click", () => {
       closeModal("auth-modal");
@@ -1304,8 +1266,7 @@
           $("#topup-select-panel").hidden = true;
           $("#topup-pay-panel").hidden = true;
           $("#topup-history-panel").hidden = false;
-          const user = getCurrentUser();
-          if (user) renderTopupHistory(user);
+          renderTopupHistory(getCurrentUser());
         } else {
           topupMethod = mode;
           $("#topup-select-panel").hidden = false;
@@ -1324,7 +1285,7 @@
 
     $("#topup-custom-input").addEventListener("input", updateTopupPreview);
 
-    $("#btn-topup-execute").addEventListener("click", () => {
+    $("#btn-topup-execute").addEventListener("click", async () => {
       const errEl = $("#topup-error");
       if (!$("#topup-agree-terms").checked) {
         errEl.textContent = "Vui lòng đồng ý với Điều khoản & Thỏa thuận.";
@@ -1337,10 +1298,34 @@
         errEl.hidden = false;
         return;
       }
+
+      const apiBase = getApiBase();
+      if (apiBase && !getCurrentUser()) {
+        closeModal("topup-modal");
+        openAuthModal();
+        return;
+      }
+
       errEl.hidden = true;
       const code = "NAP-" + Math.floor(1000 + Math.random() * 9000);
       const totalXu = info.xu + info.bonus;
       pendingTopup = { code, vnd: info.vnd, xu: totalXu, method: topupMethod === "paypal" ? "PayPal" : "VietQR" };
+
+      if (apiBase) {
+        const token = localStorage.getItem(API_TOKEN_KEY);
+        try {
+          await fetch(`${apiBase}/api/topup-intent`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ code, vnd: info.vnd, xu: totalXu }),
+          });
+        } catch {
+          // Ignore intent registration error
+        }
+      }
 
       $("#topup-code-val").textContent = code;
       $("#topup-pay-amount").textContent = `${new Intl.NumberFormat("vi-VN").format(info.vnd)} VND (~$${vndToUsd(
@@ -1356,7 +1341,7 @@
         $("#topup-vietqr-img").hidden = true;
         $("#topup-paypal-info").hidden = false;
         $("#topup-paypal-link").href = paypalUrl;
-        window.open(paypalUrl, "_blank", "noopener");
+        window.open(paypalUrl, "_blank", "noopener,noreferrer");
       } else {
         const bank = cfg.vietnamBank || { bankId: "VCB", accountNumber: "9379003810", accountName: "NGUYEN VAN HOANG QUAN" };
         $("#topup-paypal-info").hidden = true;
@@ -1384,60 +1369,25 @@
       $("#topup-select-panel").hidden = false;
     });
 
-    $("#topup-history-list").addEventListener("click", async (e) => {
-      const btn = e.target.closest(".btn-recheck-topup");
-      if (!btn) return;
-      const code = btn.dataset.code;
-      const apiBase = ((cfg.vietnamBank && cfg.vietnamBank.webhookApiBase) || "").trim().replace(/\/+$/, "");
-      if (!apiBase || !code) return;
-      btn.textContent = "Đang kiểm tra...";
-      try {
-        const res = await fetch(`${apiBase}/api/check-order?code=${encodeURIComponent(code)}`);
-        const data = await res.json();
-        const user = getCurrentUser();
-        const rec = user && (user.topupHistory || []).find((h) => h.code === code);
-        if (data && data.paid && rec) {
-          approveTopupForCurrentUser(rec, "VietQR Tự động (SePay)");
-        } else {
-          btn.textContent = "Chưa thấy tiền";
-          setTimeout(() => {
-            btn.textContent = "Kiểm tra tự động";
-          }, 2000);
-        }
-      } catch {
-        btn.textContent = "Lỗi kết nối";
-      }
-    });
-
     $("#btn-topup-confirm-done").addEventListener("click", () => {
-      const user = getCurrentUser();
-      if (!user || !pendingTopup) return;
-      const users = loadUsers();
-      const idx = users.findIndex((u) => u.email.toLowerCase() === user.email.toLowerCase());
-      if (idx !== -1) {
-        users[idx].topupHistory = users[idx].topupHistory || [];
-        users[idx].topupHistory.push({
-          ...pendingTopup,
-          status: "Chờ shop duyệt",
-          date: new Date().toLocaleString("vi-VN"),
-        });
-        saveUsers(users);
-        renderTopupHistory(users[idx]);
+      if (topupPollTimer) {
+        clearInterval(topupPollTimer);
+        topupPollTimer = null;
       }
       pendingTopup = null;
       $("#topup-pay-panel").hidden = true;
       $("#topup-history-panel").hidden = false;
       $$(".topup-tab").forEach((t) => t.classList.toggle("active", t.dataset.topuptab === "history"));
+      renderTopupHistory(getCurrentUser());
     });
 
-    // Close modals
     $$("[data-close]").forEach((btn) => {
       btn.addEventListener("click", () => closeModal(btn.dataset.close));
     });
 
     $$(".modal-backdrop").forEach((backdrop) => {
       backdrop.addEventListener("click", (e) => {
-        if (e.target === backdrop) backdrop.hidden = true;
+        if (e.target === backdrop) closeModal(backdrop.id);
       });
     });
   }
@@ -1447,5 +1397,6 @@
   renderProducts();
   updateCartCount();
   updateAuthButton();
+  syncServerSession();
   bindEvents();
 })();
