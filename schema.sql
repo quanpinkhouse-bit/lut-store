@@ -68,5 +68,18 @@ CREATE TABLE IF NOT EXISTS download_nonces (
   used INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS direct_orders (
+  code TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  lut_ids_json TEXT NOT NULL,
+  expected_vnd INTEGER NOT NULL CHECK (expected_vnd > 0),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+  paid_vnd INTEGER NOT NULL DEFAULT 0,
+  sepay_tx_id TEXT,
+  dl_claimed INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  paid_at INTEGER
+);
+
 CREATE INDEX IF NOT EXISTS idx_topup_email ON topup_intents(email, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_email ON sessions(email);

@@ -242,12 +242,47 @@
         <!-- Paid item PayPal options -->
         <div id="paid-checkout-box" hidden>
           <div class="pay-tabs" role="tablist">
-            <button id="tab-btn-wallet-xu" class="pay-tab active" data-paytab="wallet-xu" type="button">Ví Xu</button>
+            <button id="tab-btn-bank-vn" class="pay-tab active" data-paytab="bank-vn" type="button">VietQR</button>
+            <button id="tab-btn-wallet-xu" class="pay-tab" data-paytab="wallet-xu" type="button">Ví Xu</button>
             <button id="tab-btn-paypal-sdk" class="pay-tab" data-paytab="paypal-sdk" type="button" hidden>PayPal</button>
             <button id="tab-btn-paypal-qr" class="pay-tab" data-paytab="paypal-qr" type="button">QR PayPal</button>
           </div>
 
-          <div id="tab-wallet-xu" class="pay-panel">
+          <div id="tab-bank-vn" class="pay-panel">
+            <div class="qr-wrapper">
+              <img id="vietqr-img" class="vietqr-img" alt="Mã VietQR chuyển khoản ngân hàng" />
+              <div class="bank-info-box">
+                <div class="bank-row">
+                  <span>Ngân hàng:</span>
+                  <strong id="bank-name-val">Vietcombank</strong>
+                </div>
+                <div class="bank-row">
+                  <span>Số tài khoản:</span>
+                  <span class="bank-stk-wrap">
+                    <strong id="bank-stk-val">9379003810</strong>
+                    <button id="btn-copy-stk" class="mini-copy-btn" type="button">Copy</button>
+                  </span>
+                </div>
+                <div class="bank-row">
+                  <span>Chủ tài khoản:</span>
+                  <strong id="bank-owner-val">NGUYEN VAN HOANG QUAN</strong>
+                </div>
+                <div class="bank-row">
+                  <span>Số tiền:</span>
+                  <strong id="bank-vnd-val">0đ</strong>
+                </div>
+                <div class="bank-row" style="border-bottom:none;">
+                  <span>Nội dung CK:</span>
+                  <strong id="bank-memo-val">ORD00000000</strong>
+                </div>
+              </div>
+            </div>
+            <button id="btn-confirm-bank" class="cta-btn cta-primary" type="button">
+              Tôi đã chuyển khoản VietQR
+            </button>
+          </div>
+
+          <div id="tab-wallet-xu" class="pay-panel" hidden>
             <div class="xu-wallet-box">
               <div class="bank-row">
                 <span>Số dư hiện tại:</span>

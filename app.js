@@ -18,7 +18,9 @@
   let activeCheckoutItems = [];
   let currentOrderCode = "";
   let paypalSdkLoaded = false;
+  let orderPollTimer = null;
   let topupPollTimer = null;
+  let currentOrderClaimSecret = "";
   let serverUserCache = null;
   let redeemInFlight = false;
   let topupInFlight = false;
@@ -436,6 +438,10 @@
   function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
+    if (id === "checkout-modal" && orderPollTimer) {
+      clearInterval(orderPollTimer);
+      orderPollTimer = null;
+    }
     if (id === "topup-modal" && topupPollTimer) {
       clearInterval(topupPollTimer);
       topupPollTimer = null;
@@ -505,6 +511,7 @@
 
   function switchPayTab(target) {
     $$(".pay-tab").forEach((t) => t.classList.toggle("active", t.dataset.paytab === target));
+    $("#tab-bank-vn").hidden = target !== "bank-vn";
     $("#tab-wallet-xu").hidden = target !== "wallet-xu";
     $("#tab-paypal-sdk").hidden = target !== "paypal-sdk";
     $("#tab-paypal-qr").hidden = target !== "paypal-qr";
@@ -571,14 +578,15 @@
 
       const tabsWrap = $("#paid-checkout-box .pay-tabs");
       if (tabsWrap) {
-        tabsWrap.style.gridTemplateColumns = livePayPal ? "repeat(3, 1fr)" : "repeat(2, 1fr)";
+        tabsWrap.style.gridTemplateColumns = livePayPal ? "repeat(4, 1fr)" : "repeat(3, 1fr)";
       }
 
+      setupBankTransfer(total);
       setupXuWallet(total);
       if (livePayPal) setupPayPalCheckout(total);
       setupPayPalQr(total);
 
-      switchPayTab(getApiBase() ? "wallet-xu" : "paypal-qr");
+      switchPayTab("bank-vn");
     }
 
     openModal("checkout-modal");
@@ -701,6 +709,102 @@
     ctx.fillStyle = "#555555";
     ctx.font = "11px monospace";
     ctx.fillText(currentOrderCode, w / 2, 152);
+  }
+
+  function renderVietQrImage(bank, vndAmount, memoCode) {
+    const vndFormatted = formatPrice(vndAmount);
+    $("#bank-name-val").textContent = bank.bankName || bank.bankId;
+    $("#bank-stk-val").textContent = bank.accountNumber;
+    $("#bank-owner-val").textContent = bank.accountName;
+    $("#bank-vnd-val").textContent = `${vndFormatted} (~$${vndToUsd(vndAmount).toFixed(2)})`;
+    $("#bank-memo-val").textContent = memoCode;
+
+    const qrUrl = `https://img.vietqr.io/image/${encodeURIComponent(
+      bank.bankId
+    )}-${encodeURIComponent(bank.accountNumber)}-compact2.png?amount=${vndAmount}&addInfo=${encodeURIComponent(
+      memoCode
+    )}&accountName=${encodeURIComponent(bank.accountName)}`;
+
+    const imgEl = $("#vietqr-img");
+    imgEl.src = qrUrl;
+    imgEl.onerror = () => {
+      imgEl.alt = `${bank.bankId} - ${bank.accountNumber} - ${vndFormatted}`;
+    };
+  }
+
+  async function setupBankTransfer(totalVnd) {
+    if (orderPollTimer) {
+      clearInterval(orderPollTimer);
+      orderPollTimer = null;
+    }
+    currentOrderClaimSecret = "";
+
+    const bank = cfg.vietnamBank || {
+      bankId: "VCB",
+      bankName: "Vietcombank",
+      accountNumber: "9379003810",
+      accountName: "NGUYEN VAN HOANG QUAN",
+      usdToVndRate: 25000,
+    };
+    const vndAmount = Math.round(totalVnd);
+    renderVietQrImage(bank, vndAmount, currentOrderCode);
+
+    const apiBase = getApiBase();
+    if (!apiBase) return;
+
+    const token = localStorage.getItem(API_TOKEN_KEY);
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    try {
+      const res = await fetch(`${apiBase}/api/order-intent`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          email: $("#customer-email").value.trim() || "guest@local",
+          lutIds: activeCheckoutItems.map((i) => i.id),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.code || !data.claimSecret) return;
+
+      currentOrderCode = data.code;
+      currentOrderClaimSecret = data.claimSecret;
+      renderVietQrImage(bank, Number(data.expectedVnd || vndAmount), currentOrderCode);
+      setupPayPalQr(Number(data.expectedVnd || vndAmount));
+
+      const watchCode = currentOrderCode;
+      const watchSecret = currentOrderClaimSecret;
+      orderPollTimer = setInterval(async () => {
+        if ($("#checkout-modal").hidden || currentOrderCode !== watchCode) {
+          clearInterval(orderPollTimer);
+          orderPollTimer = null;
+          return;
+        }
+        try {
+          const pollRes = await fetch(`${apiBase}/api/check-direct-order`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: watchCode, claimSecret: watchSecret }),
+          });
+          const pollData = await pollRes.json();
+          if (pollData && pollData.paid) {
+            clearInterval(orderPollTimer);
+            orderPollTimer = null;
+            if (pollData.dlTokens) Object.assign(serverDlTokens, pollData.dlTokens);
+            await syncServerSession();
+            if (!$("#customer-email").value.trim()) {
+              $("#customer-email").value = (getCurrentUser() && getCurrentUser().email) || "paid@vietqr.vn";
+            }
+            completeOrder(watchCode, "VietQR Tự động (SePay)", false);
+          }
+        } catch {
+          // Ignore transient network error
+        }
+      }, 3000);
+    } catch {
+      // Fallback to manual receipt confirmation if backend unreachable
+    }
   }
 
   function setupXuWallet(totalVnd) {
@@ -1206,6 +1310,23 @@
 
     $("#btn-confirm-qr").addEventListener("click", () => {
       completeOrder(currentOrderCode, "QR PayPal / PayPal.me", true);
+    });
+
+    $("#btn-confirm-bank").addEventListener("click", () => {
+      completeOrder(currentOrderCode, "Chuyển khoản VietQR", true);
+    });
+
+    $("#btn-copy-stk").addEventListener("click", async () => {
+      const stk = $("#bank-stk-val").textContent.trim();
+      try {
+        await navigator.clipboard.writeText(stk);
+        $("#btn-copy-stk").textContent = "Đã copy!";
+        setTimeout(() => {
+          $("#btn-copy-stk").textContent = "Copy";
+        }, 1800);
+      } catch {
+        // Ignore clipboard errors
+      }
     });
 
     $("#btn-copy-paypal").addEventListener("click", async () => {

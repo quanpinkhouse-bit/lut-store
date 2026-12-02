@@ -371,6 +371,119 @@ export default {
       return Response.json({ ok: true, code, vnd: cleanVnd, xu: expectedXu }, { headers });
     }
 
+    // 5b. Tạo mã đơn mua trực tiếp bằng VietQR (ORDxxxxxxxx) với giá chuẩn tính trên Server
+    if (url.pathname === "/api/order-intent" && request.method === "POST") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ error: "Invalid JSON" }, { status: 400, headers });
+      }
+
+      const session = await getSessionAuth(request, env);
+      const email = session ? session.email : String(body.email || "guest@local").trim().toLowerCase().slice(0, 120);
+      const rawIds = Array.isArray(body.lutIds) ? [...new Set(body.lutIds.map(String))] : [];
+      if (rawIds.length === 0 || rawIds.length > 20) {
+        return Response.json({ error: "Danh sách sản phẩm không hợp lệ." }, { status: 400, headers });
+      }
+
+      const discount = session && session.tier === "vip" ? 0.8 : 1;
+      let expectedVnd = 0;
+      for (const id of rawIds) {
+        if (id === "vip-membership") {
+          expectedVnd += VIP_PRICE_XU * 1000;
+          continue;
+        }
+        const item = LUT_CATALOG[id];
+        if (!item) return Response.json({ error: "Sản phẩm không tồn tại." }, { status: 400, headers });
+        if (item.xu > 0) expectedVnd += Math.round(item.xu * 1000 * discount);
+      }
+
+      if (expectedVnd <= 0) {
+        return Response.json({ error: "Đơn miễn phí không cần tạo VietQR." }, { status: 400, headers });
+      }
+
+      const claimSecret = randomToken(24);
+      const claimHash = await sha256Hex(`${env.AUTH_SECRET}:orderclaim:${claimSecret}`);
+
+      let code = "";
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = randomCode("ORD", 8);
+        try {
+          await env.DB.prepare(
+            `INSERT INTO direct_orders (code, email, lut_ids_json, expected_vnd, status, sepay_tx_id, dl_claimed, created_at)
+             VALUES (?, ?, ?, ?, 'pending', ?, 0, ?)`
+          )
+            .bind(candidate, email, JSON.stringify(rawIds), expectedVnd, claimHash, now)
+            .run();
+          code = candidate;
+          break;
+        } catch {
+          // Retry on rare code collision
+        }
+      }
+
+      if (!code) {
+        return Response.json({ error: "Không thể khởi tạo mã đơn VietQR." }, { status: 500, headers });
+      }
+
+      return Response.json({ ok: true, code, expectedVnd, claimSecret }, { headers });
+    }
+
+    // 5c. Kiểm tra & nhận link tải 1 lần cho đơn VietQR trực tiếp (yêu cầu đúng claimSecret)
+    if (url.pathname === "/api/check-direct-order" && request.method === "POST") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ paid: false }, { headers });
+      }
+
+      const code = String(body.code || "").toUpperCase();
+      const claimSecret = String(body.claimSecret || "");
+      if (!/^ORD[A-Z2-9]{8}$/.test(code) || claimSecret.length < 16) {
+        return Response.json({ paid: false }, { headers });
+      }
+
+      const row = await env.DB.prepare(
+        `SELECT code, email, lut_ids_json, status, sepay_tx_id, dl_claimed FROM direct_orders WHERE code = ?`
+      )
+        .bind(code)
+        .first();
+
+      if (!row || row.status !== "paid") {
+        return Response.json({ paid: false }, { headers });
+      }
+
+      // sepay_tx_id lưu dạng "<claimHash>:<bankTxId>" sau khi thanh toán
+      const storedClaimHash = String(row.sepay_tx_id || "").split(":")[0];
+      const candidateHash = await sha256Hex(`${env.AUTH_SECRET}:orderclaim:${claimSecret}`);
+      const validClaim = await timingSafeEqualStr(candidateHash, storedClaimHash, env.AUTH_SECRET);
+      if (!validClaim) {
+        return Response.json({ error: "Forbidden" }, { status: 403, headers });
+      }
+
+      const claimUpdate = await env.DB.prepare(
+        `UPDATE direct_orders SET dl_claimed = 1 WHERE code = ? AND status = 'paid' AND dl_claimed = 0`
+      )
+        .bind(code)
+        .run();
+
+      if (!claimUpdate.meta || claimUpdate.meta.changes !== 1) {
+        return Response.json({ paid: true, alreadyClaimed: true }, { headers });
+      }
+
+      const lutIds = JSON.parse(row.lut_ids_json || "[]");
+      const dlTokens = {};
+      for (const id of lutIds) {
+        if (id !== "vip-membership" && LUT_CATALOG[id]) {
+          dlTokens[id] = await issueDownloadNonce(env, row.email, id);
+        }
+      }
+
+      return Response.json({ paid: true, dlTokens }, { headers });
+    }
+
     // 6. Đổi Xu lấy LUT hoặc nâng cấp VIP (Nguyên tử 100%, chống Double-Spending & chống mua trùng)
     if (url.pathname === "/api/redeem-xu" && request.method === "POST") {
       const session = await getSessionAuth(request, env);
@@ -563,7 +676,7 @@ export default {
         return Response.json({ success: true, ignored: "invalid_tx_or_amount" });
       }
 
-      const codeMatch = content.match(/NAP[A-Z2-9]{8}/);
+      const codeMatch = content.match(/(?:NAP|ORD)[A-Z2-9]{8}/);
       const matchedCode = codeMatch ? codeMatch[0] : null;
 
       // Ghi nhận tx_id nguyên tử: nếu giao dịch ngân hàng này đã xử lý rồi thì bỏ qua ngay (chống cộng trùng)
@@ -578,7 +691,7 @@ export default {
         return Response.json({ success: true, duplicate: true });
       }
 
-      if (matchedCode) {
+      if (matchedCode && matchedCode.startsWith("NAP")) {
         const intent = await env.DB.prepare(
           `SELECT code, email, status FROM topup_intents WHERE code = ?`
         )
@@ -586,7 +699,6 @@ export default {
           .first();
 
         if (intent && intent.status === "pending") {
-          // Tính Xu dựa trên SỐ TIỀN THỰC NHẬN từ ngân hàng (chống tạo đơn 500k nhưng chuyển 10k)
           const creditedXu = calculateXuFromVnd(amount);
           if (creditedXu > 0) {
             const markPaid = await env.DB.prepare(
@@ -608,6 +720,47 @@ export default {
                    VALUES (?, ?, 'sepay_topup', ?, ?)`
                 ).bind(intent.email, creditedXu, `${matchedCode}:${txId}`, now),
               ]);
+            }
+          }
+        }
+      } else if (matchedCode && matchedCode.startsWith("ORD")) {
+        const order = await env.DB.prepare(
+          `SELECT code, email, lut_ids_json, expected_vnd, status, sepay_tx_id FROM direct_orders WHERE code = ?`
+        )
+          .bind(matchedCode)
+          .first();
+
+        // Chỉ mở khóa đơn trực tiếp khi số tiền chuyển khoản >= đủ giá đơn (chống chuyển thiếu tiền)
+        if (order && order.status === "pending" && amount >= Number(order.expected_vnd || 0)) {
+          const combinedRef = `${order.sepay_tx_id}:${txId}`;
+          const markOrderPaid = await env.DB.prepare(
+            `UPDATE direct_orders
+             SET status = 'paid', paid_vnd = ?, sepay_tx_id = ?, paid_at = ?
+             WHERE code = ? AND status = 'pending'`
+          )
+            .bind(amount, combinedRef, now, matchedCode)
+            .run();
+
+          if (markOrderPaid.meta && markOrderPaid.meta.changes === 1) {
+            const userExists = await env.DB.prepare(`SELECT 1 FROM users WHERE email = ?`).bind(order.email).first();
+            if (userExists) {
+              const lutIds = JSON.parse(order.lut_ids_json || "[]");
+              const stmts = [];
+              if (lutIds.includes("vip-membership")) {
+                stmts.push(env.DB.prepare(`UPDATE users SET tier = 'vip' WHERE email = ?`).bind(order.email));
+              }
+              for (const id of lutIds) {
+                if (id !== "vip-membership" && LUT_CATALOG[id]) {
+                  stmts.push(
+                    env.DB.prepare(`INSERT OR IGNORE INTO owned_luts (email, lut_id, purchased_at) VALUES (?, ?, ?)`).bind(
+                      order.email,
+                      id,
+                      now
+                    )
+                  );
+                }
+              }
+              if (stmts.length > 0) await env.DB.batch(stmts);
             }
           }
         }
