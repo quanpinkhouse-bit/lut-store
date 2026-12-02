@@ -3,6 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://www.paypal.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://img.vietqr.io https://api.qrserver.com https:; connect-src 'self' https:; frame-src https://www.paypal.com; object-src 'none'; base-uri 'self';"
+  />
   <title>Quan.NG photography — LUT Store</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -116,12 +121,12 @@
             <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
           </svg>
         </a>
-        <a id="social-tiktok" href="https://tiktok.com/@quan.ng0117" target="_blank" rel="noopener" class="social-icon" title="TikTok" aria-label="TikTok">
+        <a id="social-tiktok" href="https://tiktok.com/@quan.ng0117" target="_blank" rel="noopener noreferrer" class="social-icon" title="TikTok" aria-label="TikTok">
           <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
             <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z"/>
           </svg>
         </a>
-        <a id="social-instagram" href="https://instagram.com/quan.psd" target="_blank" rel="noopener" class="social-icon" title="Instagram" aria-label="Instagram">
+        <a id="social-instagram" href="https://instagram.com/quan.psd" target="_blank" rel="noopener noreferrer" class="social-icon" title="Instagram" aria-label="Instagram">
           <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
             <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
@@ -133,7 +138,7 @@
 
     <!-- TikTok Follower Card -->
     <section class="stack-section">
-      <a id="tiktok-card" href="https://tiktok.com/@quan.ng0117" target="_blank" rel="noopener" class="bordered-card stat-card">
+      <a id="tiktok-card" href="https://tiktok.com/@quan.ng0117" target="_blank" rel="noopener noreferrer" class="bordered-card stat-card">
         <div class="stat-left">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
             <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z"/>
@@ -277,7 +282,7 @@
                   <strong id="qr-order-code">ORD-0000</strong>
                 </div>
                 <div class="qr-actions">
-                  <a id="paypal-me-link" href="#" target="_blank" rel="noopener" class="cta-btn cta-outline">
+                  <a id="paypal-me-link" href="#" target="_blank" rel="noopener noreferrer" class="cta-btn cta-outline">
                     Mở PayPal.me
                   </a>
                   <button id="btn-copy-paypal" class="cta-btn cta-outline" type="button">
@@ -497,7 +502,7 @@
           <img id="topup-vietqr-img" class="vietqr-img" alt="Mã VietQR nạp Xu" hidden />
           <div id="topup-paypal-info" hidden style="text-align:center;">
             <p class="modal-desc">Mở PayPal.me để thanh toán gói nạp Xu của bạn:</p>
-            <a id="topup-paypal-link" href="#" target="_blank" rel="noopener" class="cta-btn cta-outline" style="margin-bottom:10px;">
+            <a id="topup-paypal-link" href="#" target="_blank" rel="noopener noreferrer" class="cta-btn cta-outline" style="margin-bottom:10px;">
               Mở PayPal.me
             </a>
           </div>

@@ -1,48 +1,62 @@
 /**
- * Cloudflare Worker Backend bảo mật chuẩn (Fail-Closed, PBKDF2 + HMAC-SHA256)
- * cho Quan.NG LUT Store:
- * - Không lưu bất kỳ mật khẩu, số dư Xu hay gói VIP nào ở phía trình duyệt.
- * - Mật khẩu băm bằng PBKDF2-SHA256 (100,000 vòng) + salt ngẫu nhiên.
- * - Token phiên & token tải file ký bằng HMAC-SHA256 với AUTH_SECRET bắt buộc.
- * - Webhook SePay bắt buộc xác thực SEPAY_API_KEY (fail-closed).
- * - 14 file .cube trả phí lưu kín trong Cloudflare R2 (LUTS_R2), không public trên GitHub.
+ * Cloudflare Worker Backend Bảo Mật & Ví Xu Nguyên Tử (Cloudflare D1 + R2)
+ * Đã vá toàn bộ lỗ hổng bảo mật người dùng & ví tiền:
+ * 1. Chống Race Condition / Double-Spending: dùng SQLite Transaction (Cloudflare D1 `env.DB`)
+ *    với câu lệnh nguyên tử `UPDATE users SET xu_balance = xu_balance - ? WHERE email = ? AND xu_balance >= ?`.
+ * 2. Chống Replay & Giả mạo Webhook SePay: kiểm tra bắt buộc `SEPAY_API_KEY` (timing-safe),
+ *    chỉ nhận giao dịch tiền VÀO (`transferType === "in"`), khóa cứng `sepay_transactions.tx_id`
+ *    để 1 giao dịch ngân hàng không bao giờ được cộng Xu 2 lần, và tính Xu theo đúng số tiền thực nhận.
+ * 3. Chống Ghi đè / Đoán mã nạp: mã `NAPxxxxxxxx` 8 ký tự ngẫu nhiên mật mã học do Server tự sinh,
+ *    Client không được phép tự đặt mã.
+ * 4. Chống Trừ Xu 2 lần: kiểm tra bảng `owned_luts` trước khi trừ Xu; LUT đã mua không bao giờ bị tính phí lại.
+ * 5. Bảo mật Tài khoản & Chống Brute-force: PBKDF2-SHA256 (100,000 vòng), khóa tạm 15 phút nếu sai mật khẩu 5 lần,
+ *    session lưu trong bảng `sessions` có thể thu hồi ngay khi bấm Đăng xuất (`/api/logout`).
+ * 6. Chống Chia sẻ link tải lậu: link tải `.cube` từ R2 dùng One-Time Nonce (chỉ tải được đúng 1 lần trong 5 phút).
  *
- * Biến bắt buộc trong Cloudflare Worker Settings:
- * - ORDERS_KV (KV Namespace Binding)
- * - LUTS_R2 (R2 Bucket Binding - upload 14 file trong _private_paid_luts/ lên đây)
+ * Cấu hình bắt buộc trong Cloudflare Worker Settings:
+ * - DB (D1 Database Binding - chạy file schema.sql trước)
+ * - LUTS_R2 (R2 Bucket Binding - chứa 14 file .cube trả phí đặt tên theo mã `<lut-id>.cube`)
  * - AUTH_SECRET (Secret ngẫu nhiên >= 32 ký tự)
- * - SEPAY_API_KEY (Secret khớp với cấu hình Webhook trên SePay.vn)
+ * - SEPAY_API_KEY (Secret khớp với API Key cấu hình trên SePay.vn)
  * - ALLOWED_ORIGIN (Tuỳ chọn, mặc định: "https://quanpinkhouse-bit.github.io")
  */
 
 const LUT_CATALOG = {
-  "lut-01-apple-cine": { xu: 0, file: "1.QUAN - APLE CINE LUT.cube" },
-  "lut-02-cinematic-film": { xu: 149, file: "2.QNG_CINEMATIC FLIM .cube" },
-  "lut-03-delog-3": { xu: 99, file: "3.QNG_DELOG 3.cube" },
-  "lut-04-filmlook-2": { xu: 119, file: "4.QUAN.NG FLIMLOOK 2.cube" },
-  "lut-05-sunset": { xu: 99, file: "5.QNG_SUNSET.cube" },
-  "lut-06-sunset-update": { xu: 199, file: "6.QUAN.NG SUNSET UPDATE.cube" },
-  "lut-07-sunset-2": { xu: 99, file: "7.QUAN.NG SUNSET 2.cube" },
-  "lut-08-dalat-1": { xu: 79, file: "8.QNG_DALAT 1.cube" },
-  "lut-09-dalat-2": { xu: 79, file: "9.QNG_DALAT 2.cube" },
-  "lut-10-dalat-3-6": { xu: 99, file: "10.QNG_DALAT 3_6.cube" },
-  "lut-11-dalat-night-8": { xu: 119, file: "11.QNG_DALAT_NIGHT_8.cube" },
-  "lut-12-nature-18": { xu: 99, file: "12.QNG_nature_18.IMG_0167.cube" },
-  "lut-13-film-1": { xu: 139, file: "13.QNG_FILM_1.IMG_0131.cube" },
-  "lut-14-thailand-10": { xu: 179, file: "14.QNG_THAILAND_10.IMG_0841.cube" },
-  "lut-15-cityview": { xu: 119, file: "15. QNG_CITYVIEW.cube" },
+  "lut-01-apple-cine": { xu: 0, title: "1.QUAN - APLE CINE LUT", r2Key: "lut-01-apple-cine.cube" },
+  "lut-02-cinematic-film": { xu: 149, title: "2.QNG_CINEMATIC FLIM", r2Key: "lut-02-cinematic-film.cube" },
+  "lut-03-delog-3": { xu: 99, title: "3.QNG_DELOG 3", r2Key: "lut-03-delog-3.cube" },
+  "lut-04-filmlook-2": { xu: 119, title: "4.QUAN.NG FLIMLOOK 2", r2Key: "lut-04-filmlook-2.cube" },
+  "lut-05-sunset": { xu: 99, title: "5.QNG_SUNSET", r2Key: "lut-05-sunset.cube" },
+  "lut-06-sunset-update": { xu: 199, title: "6.QUAN.NG SUNSET UPDATE", r2Key: "lut-06-sunset-update.cube" },
+  "lut-07-sunset-2": { xu: 99, title: "7.QUAN.NG SUNSET 2", r2Key: "lut-07-sunset-2.cube" },
+  "lut-08-dalat-1": { xu: 79, title: "8.QNG_DALAT 1", r2Key: "lut-08-dalat-1.cube" },
+  "lut-09-dalat-2": { xu: 79, title: "9.QNG_DALAT 2", r2Key: "lut-09-dalat-2.cube" },
+  "lut-10-dalat-3-6": { xu: 99, title: "10.QNG_DALAT 3_6", r2Key: "lut-10-dalat-3-6.cube" },
+  "lut-11-dalat-night-8": { xu: 119, title: "11.QNG_DALAT_NIGHT_8", r2Key: "lut-11-dalat-night-8.cube" },
+  "lut-12-nature-18": { xu: 99, title: "12.QNG_nature_18.IMG_0167", r2Key: "lut-12-nature-18.cube" },
+  "lut-13-film-1": { xu: 139, title: "13.QNG_FILM_1.IMG_0131", r2Key: "lut-13-film-1.cube" },
+  "lut-14-thailand-10": { xu: 179, title: "14.QNG_THAILAND_10.IMG_0841", r2Key: "lut-14-thailand-10.cube" },
+  "lut-15-cityview": { xu: 119, title: "15. QNG_CITYVIEW", r2Key: "lut-15-cityview.cube" },
 };
 
 const VIP_PRICE_XU = 490;
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 ngày
+const MAX_FAILED_LOGIN = 5;
+const LOCKOUT_MS = 1000 * 60 * 15; // 15 phút
 
 function corsHeaders(request, env) {
   const allowed = env.ALLOWED_ORIGIN || "https://quanpinkhouse-bit.github.io";
   const reqOrigin = request.headers.get("Origin") || "";
-  const origin = reqOrigin === allowed || reqOrigin.startsWith("http://localhost:") ? reqOrigin : allowed;
+  const origin =
+    reqOrigin === allowed || reqOrigin === "http://localhost:8123" || reqOrigin === "http://127.0.0.1:8123"
+      ? reqOrigin
+      : allowed;
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
     Vary: "Origin",
   };
 }
@@ -53,84 +67,130 @@ function toBase64Url(bytes) {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function fromBase64Url(str) {
-  const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
-  const bin = atob(b64 + pad);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+function randomCode(prefix, len = 8) {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // Bỏ O, 0, I, 1 tránh nhầm khi chuyển khoản
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  let out = prefix;
+  for (let i = 0; i < len; i++) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
   return out;
 }
 
-async function pbkdf2Hash(password, saltHex) {
+function randomToken(bytesLen = 32) {
+  const bytes = new Uint8Array(bytesLen);
+  crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function pbkdf2Hash(password, salt) {
   const enc = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: enc.encode(saltHex), iterations: 100000, hash: "SHA-256" },
+    { name: "PBKDF2", salt: enc.encode(salt), iterations: 100000, hash: "SHA-256" },
     keyMaterial,
     256
   );
   return toBase64Url(new Uint8Array(bits));
 }
 
-async function getHmacKey(secret) {
-  return crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"]
-  );
-}
-
-async function signToken(payloadObj, secret) {
-  const data = toBase64Url(new TextEncoder().encode(JSON.stringify(payloadObj)));
-  const key = await getHmacKey(secret);
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
-  return `${data}.${toBase64Url(new Uint8Array(sig))}`;
-}
-
-async function verifyToken(token, secret) {
-  if (!token || !token.includes(".")) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [data, sig] = parts;
-  try {
-    const key = await getHmacKey(secret);
-    const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(sig), new TextEncoder().encode(data));
-    if (!valid) return null;
-    const parsed = JSON.parse(new TextDecoder().decode(fromBase64Url(data)));
-    if (parsed.exp && Date.now() > parsed.exp) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function timingSafeEqualStr(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+async function timingSafeEqualStr(a, b, secret) {
+  // Hash cả 2 chuỗi với secret để so sánh độ dài cố định 32-byte, chống rò rỉ độ dài qua timing
+  const [ha, hb] = await Promise.all([sha256Hex(`${secret}:${a}`), sha256Hex(`${secret}:${b}`)]);
   let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+  for (let i = 0; i < ha.length; i++) diff |= ha.charCodeAt(i) ^ hb.charCodeAt(i);
+  return a.length === b.length && diff === 0;
 }
 
-function publicUserView(user) {
+function calculateXuFromVnd(vndAmount) {
+  const cleanVnd = Math.floor(Number(vndAmount || 0));
+  if (cleanVnd < 10000) return 0;
+  const baseXu = Math.floor(cleanVnd / 1000);
+  const bonusXu = cleanVnd >= 50000 ? Math.floor(baseXu * 0.1) : 0;
+  return baseXu + bonusXu;
+}
+
+async function getSessionAuth(request, env) {
+  const auth = request.headers.get("Authorization") || "";
+  if (!auth.startsWith("Bearer ")) return null;
+  const rawToken = auth.slice(7).trim();
+  if (rawToken.length < 20) return null;
+
+  const tokenHash = await sha256Hex(`${env.AUTH_SECRET}:session:${rawToken}`);
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    `SELECT u.email, u.name, u.tier, u.xu_balance
+     FROM sessions s
+     JOIN users u ON u.email = s.email
+     WHERE s.token_hash = ? AND s.expires_at > ?`
+  )
+    .bind(tokenHash, now)
+    .first();
+
+  if (!row) return null;
+  return { ...row, tokenHash };
+}
+
+async function buildUserProfile(env, email) {
+  const user = await env.DB.prepare(`SELECT email, name, tier, xu_balance FROM users WHERE email = ?`)
+    .bind(email)
+    .first();
+  if (!user) return null;
+
+  const ownedRows = await env.DB.prepare(`SELECT lut_id FROM owned_luts WHERE email = ? ORDER BY purchased_at DESC`)
+    .bind(email)
+    .all();
+
+  const historyRows = await env.DB.prepare(
+    `SELECT code, expected_vnd, paid_vnd, credited_xu, status, created_at, paid_at
+     FROM topup_intents
+     WHERE email = ?
+     ORDER BY created_at DESC
+     LIMIT 25`
+  )
+    .bind(email)
+    .all();
+
+  const ownedLuts = (ownedRows.results || []).map((r) => ({
+    id: r.lut_id,
+    title: (LUT_CATALOG[r.lut_id] && LUT_CATALOG[r.lut_id].title) || r.lut_id,
+  }));
+
+  const topupHistory = (historyRows.results || []).map((h) => ({
+    code: h.code,
+    vnd: h.status === "paid" ? h.paid_vnd : h.expected_vnd,
+    xu: h.status === "paid" ? h.credited_xu : calculateXuFromVnd(h.expected_vnd),
+    method: "VietQR",
+    status: h.status === "paid" ? "Đã duyệt (Tự động)" : "Chờ chuyển khoản",
+    date: new Date(h.paid_at || h.created_at).toLocaleString("vi-VN"),
+  }));
+
   return {
     name: user.name,
     email: user.email,
     tier: user.tier,
-    xuBalance: Number(user.xuBalance || 0),
-    ownedLuts: user.ownedLuts || [],
-    topupHistory: user.topupHistory || [],
+    xuBalance: Number(user.xu_balance || 0),
+    ownedLuts,
+    topupHistory,
   };
 }
 
-async function getAuthUser(request, env) {
-  const auth = request.headers.get("Authorization") || "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  const payload = await verifyToken(token, env.AUTH_SECRET);
-  if (!payload || !payload.email) return null;
-  return await env.ORDERS_KV.get(`user:${payload.email}`, "json");
+async function issueDownloadNonce(env, email, lutId) {
+  const rawNonce = randomToken(24);
+  const nonceHash = await sha256Hex(`${env.AUTH_SECRET}:dl:${rawNonce}`);
+  const expiresAt = Date.now() + 1000 * 60 * 5; // 5 phút, chỉ dùng 1 lần
+  await env.DB.prepare(
+    `INSERT INTO download_nonces (nonce_hash, email, lut_id, expires_at, used) VALUES (?, ?, ?, ?, 0)`
+  )
+    .bind(nonceHash, email, lutId, expiresAt)
+    .run();
+  return rawNonce;
 }
 
 export default {
@@ -138,231 +198,445 @@ export default {
     const headers = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { headers });
 
-    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 16 || !env.ORDERS_KV) {
-      return Response.json({ error: "Server misconfigured (missing AUTH_SECRET or ORDERS_KV)." }, { status: 500, headers });
+    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 24 || !env.DB) {
+      return Response.json(
+        { error: "Máy chủ chưa cấu hình đầy đủ (thiếu AUTH_SECRET >= 24 ký tự hoặc D1 DB)." },
+        { status: 500, headers }
+      );
     }
 
     const url = new URL(request.url);
+    const now = Date.now();
 
-    // 1. Đăng ký tài khoản (PBKDF2-SHA256)
+    // 1. Đăng ký tài khoản mới
     if (url.pathname === "/api/register" && request.method === "POST") {
-      const { name, email, password } = await request.json();
-      const cleanName = String(name || "").trim().slice(0, 60);
-      const cleanEmail = String(email || "").trim().toLowerCase();
-      const pwd = String(password || "");
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ error: "Dữ liệu không hợp lệ." }, { status: 400, headers });
+      }
+
+      const cleanName = String(body.name || "").trim().slice(0, 60);
+      const cleanEmail = String(body.email || "").trim().toLowerCase().slice(0, 120);
+      const pwd = String(body.password || "");
 
       if (!cleanName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return Response.json({ error: "Tên hoặc email không hợp lệ." }, { status: 400, headers });
       }
-      if (pwd.length < 6 || !/[a-zA-Z]/.test(pwd) || !/[0-9]/.test(pwd)) {
-        return Response.json({ error: "Mật khẩu tối thiểu 6 ký tự gồm chữ và số." }, { status: 400, headers });
-      }
-
-      const existing = await env.ORDERS_KV.get(`user:${cleanEmail}`, "json");
-      if (existing) {
-        return Response.json({ error: "Email này đã được đăng ký." }, { status: 409, headers });
+      if (pwd.length < 6 || pwd.length > 128 || !/[a-zA-Z]/.test(pwd) || !/[0-9]/.test(pwd)) {
+        return Response.json({ error: "Mật khẩu từ 6–128 ký tự, gồm cả chữ và số." }, { status: 400, headers });
       }
 
       const salt = crypto.randomUUID();
       const passwordHash = await pbkdf2Hash(pwd, salt);
-      const user = {
-        name: cleanName,
-        email: cleanEmail,
-        salt,
-        passwordHash,
-        tier: "free",
-        xuBalance: 0,
-        ownedLuts: [],
-        topupHistory: [],
-      };
-      await env.ORDERS_KV.put(`user:${cleanEmail}`, JSON.stringify(user));
 
-      const token = await signToken({ email: cleanEmail, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 }, env.AUTH_SECRET);
-      return Response.json({ token, user: publicUserView(user) }, { headers });
+      try {
+        await env.DB.prepare(
+          `INSERT INTO users (email, name, salt, password_hash, tier, xu_balance, failed_attempts, locked_until, created_at)
+           VALUES (?, ?, ?, ?, 'free', 0, 0, 0, ?)`
+        )
+          .bind(cleanEmail, cleanName, salt, passwordHash, now)
+          .run();
+      } catch {
+        return Response.json({ error: "Email này đã được đăng ký." }, { status: 409, headers });
+      }
+
+      const rawToken = randomToken(32);
+      const tokenHash = await sha256Hex(`${env.AUTH_SECRET}:session:${rawToken}`);
+      await env.DB.prepare(`INSERT INTO sessions (token_hash, email, expires_at, created_at) VALUES (?, ?, ?, ?)`)
+        .bind(tokenHash, cleanEmail, now + SESSION_TTL_MS, now)
+        .run();
+
+      const profile = await buildUserProfile(env, cleanEmail);
+      return Response.json({ token: rawToken, user: profile }, { headers });
     }
 
-    // 2. Đăng nhập
+    // 2. Đăng nhập (chống Brute-force bằng khóa tạm sau 5 lần sai)
     if (url.pathname === "/api/login" && request.method === "POST") {
-      const { email, password } = await request.json();
-      const cleanEmail = String(email || "").trim().toLowerCase();
-      const user = await env.ORDERS_KV.get(`user:${cleanEmail}`, "json");
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ error: "Dữ liệu không hợp lệ." }, { status: 400, headers });
+      }
+
+      const cleanEmail = String(body.email || "").trim().toLowerCase();
+      const pwd = String(body.password || "");
+
+      const user = await env.DB.prepare(
+        `SELECT email, salt, password_hash, failed_attempts, locked_until FROM users WHERE email = ?`
+      )
+        .bind(cleanEmail)
+        .first();
+
       if (!user) {
+        // Băm giả để chống dò email qua thời gian phản hồi (user enumeration timing)
+        await pbkdf2Hash(pwd, "dummy-salt-constant");
         return Response.json({ error: "Email hoặc mật khẩu không đúng." }, { status: 401, headers });
       }
-      const candidateHash = await pbkdf2Hash(String(password || ""), user.salt);
-      if (!timingSafeEqualStr(candidateHash, user.passwordHash)) {
+
+      if (Number(user.locked_until || 0) > now) {
+        const minsLeft = Math.ceil((Number(user.locked_until) - now) / 60000);
+        return Response.json(
+          { error: `Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau ${minsLeft} phút.` },
+          { status: 429, headers }
+        );
+      }
+
+      const candidateHash = await pbkdf2Hash(pwd, user.salt);
+      const match = await timingSafeEqualStr(candidateHash, user.password_hash, env.AUTH_SECRET);
+
+      if (!match) {
+        const attempts = Number(user.failed_attempts || 0) + 1;
+        const lockUntil = attempts >= MAX_FAILED_LOGIN ? now + LOCKOUT_MS : 0;
+        await env.DB.prepare(`UPDATE users SET failed_attempts = ?, locked_until = ? WHERE email = ?`)
+          .bind(attempts >= MAX_FAILED_LOGIN ? 0 : attempts, lockUntil, cleanEmail)
+          .run();
         return Response.json({ error: "Email hoặc mật khẩu không đúng." }, { status: 401, headers });
       }
-      const token = await signToken({ email: cleanEmail, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 }, env.AUTH_SECRET);
-      return Response.json({ token, user: publicUserView(user) }, { headers });
+
+      const rawToken = randomToken(32);
+      const tokenHash = await sha256Hex(`${env.AUTH_SECRET}:session:${rawToken}`);
+
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE email = ?`).bind(cleanEmail),
+        env.DB.prepare(`INSERT INTO sessions (token_hash, email, expires_at, created_at) VALUES (?, ?, ?, ?)`).bind(
+          tokenHash,
+          cleanEmail,
+          now + SESSION_TTL_MS,
+          now
+        ),
+      ]);
+
+      const profile = await buildUserProfile(env, cleanEmail);
+      return Response.json({ token: rawToken, user: profile }, { headers });
     }
 
-    // 3. Thông tin tài khoản hiện tại
+    // 3. Đăng xuất & hủy session ngay trên Server
+    if (url.pathname === "/api/logout" && request.method === "POST") {
+      const session = await getSessionAuth(request, env);
+      if (session) {
+        await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(session.tokenHash).run();
+      }
+      return Response.json({ ok: true }, { headers });
+    }
+
+    // 4. Thông tin tài khoản & Ví Xu hiện tại
     if (url.pathname === "/api/me" && request.method === "GET") {
-      const user = await getAuthUser(request, env);
-      if (!user) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
-      return Response.json(publicUserView(user), { headers });
+      const session = await getSessionAuth(request, env);
+      if (!session) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
+      const profile = await buildUserProfile(env, session.email);
+      return Response.json(profile, { headers });
     }
 
-    // 4. Tạo ý định nạp Xu gắn với tài khoản
+    // 5. Tạo mã nạp Xu (Server tự sinh mã mật mã học 8 ký tự, chống ghi đè / đoán mã)
     if (url.pathname === "/api/topup-intent" && request.method === "POST") {
-      const user = await getAuthUser(request, env);
-      if (!user) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
-      const { code, vnd } = await request.json();
-      const cleanCode = String(code || "").toUpperCase();
-      const cleanVnd = Math.floor(Number(vnd || 0));
-      if (!/^NAP-\d{4}$/.test(cleanCode) || cleanVnd < 10000) {
-        return Response.json({ error: "Invalid topup intent" }, { status: 400, headers });
-      }
-      // Tính Xu chuẩn trên Server (không tin tham số xu từ trình duyệt)
-      const baseXu = Math.floor(cleanVnd / 1000);
-      const bonusXu = cleanVnd >= 50000 ? Math.floor(baseXu * 0.1) : 0;
-      const totalXu = baseXu + bonusXu;
+      const session = await getSessionAuth(request, env);
+      if (!session) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
 
-      await env.ORDERS_KV.put(
-        `intent:${cleanCode}`,
-        JSON.stringify({ email: user.email, vnd: cleanVnd, xu: totalXu, paid: false }),
-        { expirationTtl: 86400 }
-      );
-      return Response.json({ ok: true, xu: totalXu }, { headers });
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ error: "Invalid JSON" }, { status: 400, headers });
+      }
+
+      const cleanVnd = Math.floor(Number(body.vnd || 0));
+      if (cleanVnd < 10000 || cleanVnd > 50000000) {
+        return Response.json({ error: "Số tiền quyên góp không hợp lệ (10,000đ – 50,000,000đ)." }, { status: 400, headers });
+      }
+
+      const expectedXu = calculateXuFromVnd(cleanVnd);
+      let code = "";
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = randomCode("NAP", 8);
+        try {
+          await env.DB.prepare(
+            `INSERT INTO topup_intents (code, email, expected_vnd, status, created_at) VALUES (?, ?, ?, 'pending', ?)`
+          )
+            .bind(candidate, session.email, cleanVnd, now)
+            .run();
+          code = candidate;
+          break;
+        } catch {
+          // Retry nếu trùng mã hiếm gặp
+        }
+      }
+
+      if (!code) {
+        return Response.json({ error: "Không thể khởi tạo mã giao dịch. Thử lại sau." }, { status: 500, headers });
+      }
+
+      return Response.json({ ok: true, code, vnd: cleanVnd, xu: expectedXu }, { headers });
     }
 
-    // 5. Đổi Xu lấy LUT hoặc nâng cấp VIP trên Server
+    // 6. Đổi Xu lấy LUT hoặc nâng cấp VIP (Nguyên tử 100%, chống Double-Spending & chống mua trùng)
     if (url.pathname === "/api/redeem-xu" && request.method === "POST") {
-      const user = await getAuthUser(request, env);
-      if (!user) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
-      const { lutIds } = await request.json();
-      if (!Array.isArray(lutIds) || lutIds.length === 0) {
-        return Response.json({ error: "Danh sách trống." }, { status: 400, headers });
+      const session = await getSessionAuth(request, env);
+      if (!session) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
+
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ error: "Invalid JSON" }, { status: 400, headers });
       }
 
-      let totalCost = 0;
-      const discount = user.tier === "vip" ? 0.8 : 1;
-      for (const id of lutIds) {
-        if (id === "vip-membership") {
-          totalCost += VIP_PRICE_XU;
-          continue;
-        }
-        const item = LUT_CATALOG[id];
-        if (!item) return Response.json({ error: "Sản phẩm không tồn tại." }, { status: 400, headers });
-        totalCost += Math.round(item.xu * discount);
+      const rawIds = Array.isArray(body.lutIds) ? [...new Set(body.lutIds.map(String))] : [];
+      if (rawIds.length === 0 || rawIds.length > 20) {
+        return Response.json({ error: "Danh sách sản phẩm không hợp lệ." }, { status: 400, headers });
       }
 
-      if (Number(user.xuBalance || 0) < totalCost) {
-        return Response.json({ error: `Số dư Xu không đủ (${user.xuBalance}/${totalCost} Xu).` }, { status: 402, headers });
-      }
+      // Kiểm tra các LUT khách đã sở hữu để không bao giờ trừ Xu 2 lần
+      const ownedRows = await env.DB.prepare(`SELECT lut_id FROM owned_luts WHERE email = ?`)
+        .bind(session.email)
+        .all();
+      const ownedSet = new Set((ownedRows.results || []).map((r) => r.lut_id));
 
-      user.xuBalance = Number(user.xuBalance || 0) - totalCost;
-      if (lutIds.includes("vip-membership")) {
-        user.tier = "vip";
-      }
+      const wantsVip = rawIds.includes("vip-membership") && session.tier !== "vip";
+      const effectiveVip = session.tier === "vip" || wantsVip;
+      const discount = effectiveVip ? 0.8 : 1;
 
-      const dlTokens = {};
-      for (const id of lutIds) {
+      let totalCost = wantsVip ? VIP_PRICE_XU : 0;
+      const newLutIds = [];
+
+      for (const id of rawIds) {
         if (id === "vip-membership") continue;
-        if (!user.ownedLuts.some((o) => o.id === id)) {
-          user.ownedLuts.push({ id, title: LUT_CATALOG[id].file.replace(/\.cube$/i, "") });
+        const item = LUT_CATALOG[id];
+        if (!item) {
+          return Response.json({ error: "Sản phẩm không tồn tại." }, { status: 400, headers });
         }
-        dlTokens[id] = await signToken({ email: user.email, lutId: id, exp: Date.now() + 1000 * 60 * 15 }, env.AUTH_SECRET);
+        if (item.xu > 0 && !ownedSet.has(id)) {
+          totalCost += Math.round(item.xu * discount);
+          newLutIds.push(id);
+        }
       }
 
-      await env.ORDERS_KV.put(`user:${user.email}`, JSON.stringify(user));
+      // Trừ Xu nguyên tử bằng điều kiện `xu_balance >= totalCost` ngay trong SQLite
+      if (totalCost > 0) {
+        const deductRes = await env.DB.prepare(
+          `UPDATE users
+           SET xu_balance = xu_balance - ?,
+               tier = CASE WHEN ? = 1 THEN 'vip' ELSE tier END
+           WHERE email = ? AND xu_balance >= ?`
+        )
+          .bind(totalCost, wantsVip ? 1 : 0, session.email, totalCost)
+          .run();
+
+        if (!deductRes.meta || deductRes.meta.changes !== 1) {
+          const fresh = await env.DB.prepare(`SELECT xu_balance FROM users WHERE email = ?`).bind(session.email).first();
+          const curBal = fresh ? fresh.xu_balance : 0;
+          return Response.json(
+            { error: `Số dư Xu không đủ (${curBal}/${totalCost} Xu).` },
+            { status: 402, headers }
+          );
+        }
+
+        const batchStmts = [
+          env.DB.prepare(
+            `INSERT INTO xu_ledger (email, delta_xu, reason, ref_code, created_at) VALUES (?, ?, 'redeem', ?, ?)`
+          ).bind(session.email, -totalCost, rawIds.join(",").slice(0, 120), now),
+        ];
+
+        for (const id of newLutIds) {
+          batchStmts.push(
+            env.DB.prepare(`INSERT OR IGNORE INTO owned_luts (email, lut_id, purchased_at) VALUES (?, ?, ?)`).bind(
+              session.email,
+              id,
+              now
+            )
+          );
+        }
+        await env.DB.batch(batchStmts);
+      }
+
+      // Cấp One-Time Download Nonce cho tất cả LUT hợp lệ trong đơn
+      const dlTokens = {};
+      for (const id of rawIds) {
+        if (id === "vip-membership") continue;
+        if (LUT_CATALOG[id]) {
+          dlTokens[id] = await issueDownloadNonce(env, session.email, id);
+        }
+      }
+
+      const profile = await buildUserProfile(env, session.email);
       return Response.json(
-        { ok: true, xuBalance: user.xuBalance, tier: user.tier, ownedLuts: user.ownedLuts, dlTokens },
+        {
+          ok: true,
+          xuBalance: profile.xuBalance,
+          tier: profile.tier,
+          ownedLuts: profile.ownedLuts,
+          dlTokens,
+        },
         { headers }
       );
     }
 
-    // 6. Cấp lại token tải file 15 phút cho LUT đã sở hữu
+    // 7. Cấp lại One-Time Download Nonce cho LUT khách đã mua trước đó
     if (url.pathname === "/api/download-token" && request.method === "POST") {
-      const user = await getAuthUser(request, env);
-      if (!user) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
+      const session = await getSessionAuth(request, env);
+      if (!session) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
+
       const { lutId } = await request.json();
-      const owns = (user.ownedLuts || []).some((o) => o.id === lutId);
-      if (!owns || !LUT_CATALOG[lutId]) {
-        return Response.json({ error: "Bạn chưa sở hữu LUT này." }, { status: 403, headers });
+      const item = LUT_CATALOG[lutId];
+      if (!item) return Response.json({ error: "Not found" }, { status: 404, headers });
+
+      if (item.xu > 0) {
+        const owned = await env.DB.prepare(`SELECT 1 FROM owned_luts WHERE email = ? AND lut_id = ?`)
+          .bind(session.email, lutId)
+          .first();
+        if (!owned) {
+          return Response.json({ error: "Bạn chưa sở hữu LUT này." }, { status: 403, headers });
+        }
       }
-      const token = await signToken({ email: user.email, lutId, exp: Date.now() + 1000 * 60 * 15 }, env.AUTH_SECRET);
+
+      const token = await issueDownloadNonce(env, session.email, lutId);
       return Response.json({ token }, { headers });
     }
 
-    // 7. Tải file .cube từ R2 riêng tư
+    // 8. Tải file .cube từ R2 riêng tư (One-Time Nonce: chỉ tải được đúng 1 lần, chống share link)
     if (url.pathname === "/api/download" && request.method === "GET") {
       const lutId = url.searchParams.get("id") || "";
-      const token = url.searchParams.get("token") || "";
+      const rawNonce = url.searchParams.get("token") || "";
       const item = LUT_CATALOG[lutId];
       if (!item) return new Response("Not found", { status: 404 });
 
       if (item.xu > 0) {
-        const payload = await verifyToken(token, env.AUTH_SECRET);
-        if (!payload || payload.lutId !== lutId) {
-          return new Response("Forbidden", { status: 403 });
+        if (!rawNonce) return new Response("Forbidden", { status: 403 });
+        const nonceHash = await sha256Hex(`${env.AUTH_SECRET}:dl:${rawNonce}`);
+        const consume = await env.DB.prepare(
+          `UPDATE download_nonces
+           SET used = 1
+           WHERE nonce_hash = ? AND lut_id = ? AND used = 0 AND expires_at > ?`
+        )
+          .bind(nonceHash, lutId, now)
+          .run();
+
+        if (!consume.meta || consume.meta.changes !== 1) {
+          return new Response("Link tải đã hết hạn hoặc đã được sử dụng.", { status: 403 });
         }
       }
 
       if (!env.LUTS_R2) return new Response("R2 bucket not configured", { status: 500 });
-      const obj = await env.LUTS_R2.get(item.file);
+      const obj = await env.LUTS_R2.get(item.r2Key);
       if (!obj) return new Response("File missing in R2", { status: 404 });
 
       return new Response(obj.body, {
         headers: {
           "Content-Type": "application/octet-stream",
-          "Content-Disposition": `attachment; filename="${item.file}"`,
+          "Content-Disposition": `attachment; filename="${item.title}.cube"`,
           "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
         },
       });
     }
 
-    // 8. SePay Webhook (BẮT BUỘC xác thực SEPAY_API_KEY - fail-closed)
+    // 9. SePay Webhook (Bắt buộc xác thực SEPAY_API_KEY, chỉ nhận tiền VÀO, chống Replay bằng tx_id)
     if (url.pathname === "/webhook/sepay" && request.method === "POST") {
-      if (!env.SEPAY_API_KEY) {
+      if (!env.SEPAY_API_KEY || env.SEPAY_API_KEY.length < 12) {
         return new Response("SEPAY_API_KEY not configured", { status: 500 });
       }
       const auth = request.headers.get("Authorization") || "";
-      if (!timingSafeEqualStr(auth, `Apikey ${env.SEPAY_API_KEY}`)) {
+      const validKey = await timingSafeEqualStr(auth, `Apikey ${env.SEPAY_API_KEY}`, env.AUTH_SECRET);
+      if (!validKey) {
         return new Response("Unauthorized", { status: 401 });
       }
 
       const payload = await request.json();
+
+      // Chặn giao dịch tiền RA (chỉ cộng Xu khi tài khoản ngân hàng NHẬN tiền vào)
+      if (payload.transferType && String(payload.transferType).toLowerCase() !== "in") {
+        return Response.json({ success: true, ignored: "not_incoming" });
+      }
+
+      // Kiểm tra đúng số tài khoản nhận (nếu SePay gửi accountNumber)
+      if (payload.accountNumber && String(payload.accountNumber).trim() !== "9379003810") {
+        return Response.json({ success: true, ignored: "wrong_account" });
+      }
+
+      const txId = String(payload.id || payload.referenceCode || "").trim();
       const content = String(payload.content || payload.description || "").toUpperCase();
       const amount = Math.floor(Number(payload.transferAmount || payload.amount || 0));
-      const match = content.match(/(ORD|NAP)-\d{4}/);
 
-      if (match && amount > 0) {
-        const orderCode = match[0];
-        await env.ORDERS_KV.put(orderCode, JSON.stringify({ paid: true, paidAt: Date.now() }), { expirationTtl: 604800 });
+      if (!txId || amount < 10000) {
+        return Response.json({ success: true, ignored: "invalid_tx_or_amount" });
+      }
 
-        const intent = await env.ORDERS_KV.get(`intent:${orderCode}`, "json");
-        if (intent && !intent.paid && amount >= intent.vnd) {
-          intent.paid = true;
-          await env.ORDERS_KV.put(`intent:${orderCode}`, JSON.stringify(intent), { expirationTtl: 604800 });
-          const user = await env.ORDERS_KV.get(`user:${intent.email}`, "json");
-          if (user) {
-            user.xuBalance = Number(user.xuBalance || 0) + Number(intent.xu || 0);
-            user.topupHistory = user.topupHistory || [];
-            user.topupHistory.push({
-              code: orderCode,
-              vnd: amount,
-              xu: intent.xu,
-              method: "VietQR Tự động (SePay)",
-              status: "Đã duyệt (Tự động)",
-              date: new Date().toLocaleString("vi-VN"),
-            });
-            await env.ORDERS_KV.put(`user:${intent.email}`, JSON.stringify(user));
+      const codeMatch = content.match(/NAP[A-Z2-9]{8}/);
+      const matchedCode = codeMatch ? codeMatch[0] : null;
+
+      // Ghi nhận tx_id nguyên tử: nếu giao dịch ngân hàng này đã xử lý rồi thì bỏ qua ngay (chống cộng trùng)
+      const insertTx = await env.DB.prepare(
+        `INSERT OR IGNORE INTO sepay_transactions (tx_id, code, amount, raw_content, processed_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+        .bind(txId, matchedCode, amount, content.slice(0, 250), now)
+        .run();
+
+      if (!insertTx.meta || insertTx.meta.changes !== 1) {
+        return Response.json({ success: true, duplicate: true });
+      }
+
+      if (matchedCode) {
+        const intent = await env.DB.prepare(
+          `SELECT code, email, status FROM topup_intents WHERE code = ?`
+        )
+          .bind(matchedCode)
+          .first();
+
+        if (intent && intent.status === "pending") {
+          // Tính Xu dựa trên SỐ TIỀN THỰC NHẬN từ ngân hàng (chống tạo đơn 500k nhưng chuyển 10k)
+          const creditedXu = calculateXuFromVnd(amount);
+          if (creditedXu > 0) {
+            const markPaid = await env.DB.prepare(
+              `UPDATE topup_intents
+               SET status = 'paid', paid_vnd = ?, credited_xu = ?, sepay_tx_id = ?, paid_at = ?
+               WHERE code = ? AND status = 'pending'`
+            )
+              .bind(amount, creditedXu, txId, now, matchedCode)
+              .run();
+
+            if (markPaid.meta && markPaid.meta.changes === 1) {
+              await env.DB.batch([
+                env.DB.prepare(`UPDATE users SET xu_balance = xu_balance + ? WHERE email = ?`).bind(
+                  creditedXu,
+                  intent.email
+                ),
+                env.DB.prepare(
+                  `INSERT INTO xu_ledger (email, delta_xu, reason, ref_code, created_at)
+                   VALUES (?, ?, 'sepay_topup', ?, ?)`
+                ).bind(intent.email, creditedXu, `${matchedCode}:${txId}`, now),
+              ]);
+            }
           }
         }
       }
-      return Response.json({ success: true }, { headers });
+
+      return Response.json({ success: true });
     }
 
-    // 9. Kiểm tra trạng thái mã giao dịch (không lộ thông tin cá nhân)
+    // 10. Kiểm tra trạng thái nạp Xu (yêu cầu đăng nhập đúng chủ sở hữu của mã NAP)
     if (url.pathname === "/api/check-order" && request.method === "GET") {
+      const session = await getSessionAuth(request, env);
+      if (!session) return Response.json({ error: "Unauthorized" }, { status: 401, headers });
+
       const code = (url.searchParams.get("code") || "").toUpperCase();
-      if (!/^(ORD|NAP)-\d{4}$/.test(code)) {
+      if (!/^NAP[A-Z2-9]{8}$/.test(code)) {
         return Response.json({ paid: false }, { headers });
       }
-      const record = await env.ORDERS_KV.get(code, "json");
-      return Response.json({ paid: Boolean(record && record.paid) }, { headers });
+
+      const row = await env.DB.prepare(`SELECT status, credited_xu FROM topup_intents WHERE code = ? AND email = ?`)
+        .bind(code, session.email)
+        .first();
+
+      return Response.json(
+        {
+          paid: Boolean(row && row.status === "paid"),
+          creditedXu: row ? row.credited_xu : 0,
+        },
+        { headers }
+      );
     }
 
     return new Response("Not Found", { status: 404, headers });
