@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quan.NG photography — LUT Store</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Audiowide&family=Space+Mono:wght@400;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Full-bleed atmospheric ocean sunset background -->
+  <div class="bg-backdrop" aria-hidden="true">
+    <div class="bg-sun"></div>
+    <div class="bg-waves"></div>
+    <div class="bg-vignette"></div>
+  </div>
+
+  <!-- Top floating pills -->
+  <header class="floating-topbar">
+    <button id="btn-subscribe" class="pill-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>
+      <span>Subscribe</span>
+    </button>
+
+    <div class="topbar-right">
+      <button id="btn-topup" class="pill-btn" type="button">
+        <span>🪙 Quyên góp</span>
+      </button>
+
+      <button id="btn-auth" class="pill-btn" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+          <circle cx="12" cy="7" r="4"/>
+        </svg>
+        <span id="auth-btn-label">Đăng nhập</span>
+      </button>
+
+      <button id="btn-cart" class="pill-btn pill-cart" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
+          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+        </svg>
+        <span>Cart (<span id="cart-count">0</span>)</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Profile Hero Banner -->
+    <section class="hero-section">
+      <div class="hero-card">
+        <div class="hero-art" aria-hidden="true">
+          <!-- Stylized HCMC Sunset Skyline Illustration -->
+          <svg viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" class="hero-svg">
+            <defs>
+              <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#1b263b" />
+                <stop offset="42%" stop-color="#c8553d" />
+                <stop offset="72%" stop-color="#f28f3b" />
+                <stop offset="100%" stop-color="#ffd166" />
+              </linearGradient>
+              <radialGradient id="sunGlow" cx="50%" cy="62%" r="40%">
+                <stop offset="0%" stop-color="#fff3b0" stop-opacity="0.95" />
+                <stop offset="50%" stop-color="#f77f00" stop-opacity="0.45" />
+                <stop offset="100%" stop-color="#f77f00" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+            <rect width="600" height="600" fill="url(#skyGrad)" />
+            <circle cx="300" cy="365" r="210" fill="url(#sunGlow)" />
+            <!-- Distant skyline -->
+            <g fill="#0d1321" opacity="0.72">
+              <rect x="20" y="340" width="46" height="260" />
+              <rect x="74" y="310" width="38" height="290" />
+              <rect x="122" y="355" width="55" height="245" />
+              <rect x="190" y="295" width="44" height="305" />
+              <!-- Bitexco-inspired tower -->
+              <path d="M278 600 L286 190 Q296 168 314 176 L326 600 Z" />
+              <ellipse cx="324" cy="242" rx="22" ry="5" fill="#ffd166" opacity="0.85" />
+              <rect x="345" y="305" width="52" height="295" />
+              <rect x="410" y="338" width="46" height="262" />
+              <rect x="466" y="280" width="56" height="320" />
+              <rect x="530" y="345" width="70" height="255" />
+            </g>
+            <!-- Foreground colorful roofs -->
+            <g opacity="0.9">
+              <rect x="0" y="455" width="110" height="145" fill="#264653" />
+              <rect x="105" y="470" width="120" height="130" fill="#2a9d8f" />
+              <rect x="220" y="445" width="140" height="155" fill="#1d3557" />
+              <rect x="355" y="468" width="125" height="132" fill="#e76f51" />
+              <rect x="475" y="450" width="125" height="150" fill="#264653" />
+            </g>
+            <!-- Subtle film grain overlay -->
+            <rect width="600" height="600" fill="#000000" opacity="0.22" />
+          </svg>
+        </div>
+
+        <div class="hero-overlay">
+          <h1 id="brand-name" class="hero-title">Quan.NG photography</h1>
+          <p id="brand-tagline" class="hero-tagline">Color Grading LUTs &amp; Cinematic Presets (.cube)</p>
+        </div>
+      </div>
+
+      <!-- Social Icons Row -->
+      <nav class="social-row" aria-label="Social links">
+        <a id="social-email" href="mailto:quanng0117@gmail.com" class="social-icon" title="Email" aria-label="Email">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2"/>
+            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+          </svg>
+        </a>
+        <a id="social-tiktok" href="https://tiktok.com/@quan.ng0117" target="_blank" rel="noopener" class="social-icon" title="TikTok" aria-label="TikTok">
+          <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z"/>
+          </svg>
+        </a>
+        <a id="social-instagram" href="https://instagram.com/quan.psd" target="_blank" rel="noopener" class="social-icon" title="Instagram" aria-label="Instagram">
+          <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/>
+          </svg>
+        </a>
+      </nav>
+    </section>
+
+    <!-- TikTok Follower Card -->
+    <section class="stack-section">
+      <a id="tiktok-card" href="https://tiktok.com/@quan.ng0117" target="_blank" rel="noopener" class="bordered-card stat-card">
+        <div class="stat-left">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z"/>
+          </svg>
+          <span>TikTok</span>
+        </div>
+        <span id="tiktok-followers" class="stat-value">7.8k</span>
+      </a>
+    </section>
+
+    <!-- Social Proof Carousel -->
+    <section class="carousel-section" aria-label="Sales and Customer Reviews">
+      <div class="carousel-track">
+        <div class="bordered-card proof-card">
+          <div class="proof-header">
+            <span>Sales by product</span>
+            <span class="proof-badge">VERIFIED</span>
+          </div>
+          <ul class="proof-list">
+            <li><span>QUAN.NG LUT FREE</span><span>14,227 orders</span></li>
+            <li><span>Quan.NG APPLE CINE LUT</span><span>4,415 orders</span></li>
+            <li><span>3.LUT - NO APPLE LOG</span><span>1,299 orders</span></li>
+            <li><span>1.QUAN.NG SUNSET LUT</span><span>33 orders</span></li>
+            <li><span>SLOG3 CINEMATIC LUT</span><span>28 orders</span></li>
+          </ul>
+        </div>
+
+        <div class="bordered-card proof-card">
+          <div class="proof-header">
+            <span>Đánh giá khách hàng</span>
+            <span class="proof-badge">5.0 ★</span>
+          </div>
+          <ul class="proof-list">
+            <li><span>★★★★★ "Thực sự rất tốt"</span><span>@minh.film</span></li>
+            <li><span>★★★★★ "Màu đẹp, dễ dùng"</span><span>@tuananh</span></li>
+            <li><span>★★★★★ "Tuyệt vời, đúng gu"</span><span>@linh.vlog</span></li>
+            <li><span>★★★★★ "Cám ơn bạn nhiều"</span><span>@hoang.dp</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Featured Link Buttons -->
+    <section id="featured-links" class="stack-section"></section>
+
+    <!-- Store Grid -->
+    <section class="store-section">
+      <div class="store-header">
+        <h2 id="store-section-title" class="section-heading">LUT is here</h2>
+        <div class="filter-pills" role="tablist" aria-label="Lọc sản phẩm">
+          <button class="filter-pill active" data-filter="all" type="button">Tất cả</button>
+          <button class="filter-pill" data-filter="free" type="button">Miễn phí</button>
+          <button class="filter-pill" data-filter="paid" type="button">Trả phí</button>
+        </div>
+      </div>
+
+      <div id="product-grid" class="product-grid"></div>
+    </section>
+
+    <footer class="site-footer">
+      <p>Powered by <strong>LUT Store</strong> · Instant Digital Delivery via PayPal</p>
+    </footer>
+  </main>
+
+  <!-- Sticky Bottom Pill -->
+  <button id="btn-sticky-checkout" class="sticky-pill" type="button">
+    <span class="paypal-dot">P</span>
+    <span>PayPal Checkout</span>
+  </button>
+
+  <!-- Checkout / Product Modal -->
+  <div id="checkout-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog bordered-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button class="modal-close" type="button" data-close="checkout-modal" aria-label="Đóng">✕</button>
+
+      <div id="checkout-form-view">
+        <div class="modal-header">
+          <span class="modal-kicker">THANH TOÁN ĐƠN HÀNG</span>
+          <h3 id="modal-title" class="modal-title">Checkout</h3>
+        </div>
+
+        <div id="checkout-items" class="checkout-items"></div>
+
+        <div class="checkout-total-row">
+          <span>Tổng thanh toán</span>
+          <strong id="checkout-total">$0.00</strong>
+        </div>
+
+        <label class="field-label" for="customer-email">
+          Email nhận file LUT (.cube)
+          <input id="customer-email" type="email" class="field-input" placeholder="you@example.com" required />
+        </label>
+
+        <!-- Free item instant download -->
+        <div id="free-checkout-box" hidden>
+          <button id="btn-free-download" class="cta-btn cta-primary" type="button">
+            Nhận LUT miễn phí ngay
+          </button>
+        </div>
+
+        <!-- Paid item PayPal options -->
+        <div id="paid-checkout-box" hidden>
+          <div class="pay-tabs" role="tablist">
+            <button class="pay-tab active" data-paytab="wallet-xu" type="button">Ví Xu</button>
+            <button class="pay-tab" data-paytab="paypal-sdk" type="button">PayPal</button>
+            <button class="pay-tab" data-paytab="paypal-qr" type="button">QR PayPal</button>
+          </div>
+
+          <div id="tab-wallet-xu" class="pay-panel">
+            <div class="xu-wallet-box">
+              <div class="bank-row">
+                <span>Số dư hiện tại:</span>
+                <strong id="checkout-xu-balance" style="color:#ffd166;">0 Xu</strong>
+              </div>
+              <div class="bank-row" style="border-bottom:none;padding-bottom:0;">
+                <span>Cần thanh toán:</span>
+                <strong id="checkout-xu-cost">0 Xu</strong>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button id="btn-pay-xu" class="cta-btn cta-primary" type="button">
+                Thanh toán bằng Xu
+              </button>
+              <button id="btn-goto-topup" class="cta-btn cta-outline" type="button">
+                Quyên góp thêm Xu
+              </button>
+            </div>
+          </div>
+
+          <div id="tab-paypal-sdk" class="pay-panel" hidden>
+            <div id="paypal-button-container"></div>
+            <div id="paypal-demo-box" class="demo-box" hidden>
+              <p class="demo-note">
+                Đang ở <strong>Chế độ Demo</strong> (chưa gắn PayPal Client ID thật trong <code>config.js</code>).
+              </p>
+              <button id="btn-demo-paypal" class="paypal-mock-btn" type="button">
+                <span class="pp-logo">Pay<span>Pal</span></span>
+                <span>Thanh toán thử (<span id="demo-amount">$0.00</span>)</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="tab-paypal-qr" class="pay-panel" hidden>
+            <div class="qr-wrapper">
+              <canvas id="paypal-qr-canvas" width="188" height="188"></canvas>
+              <div class="qr-meta">
+                <p>Quét mã bằng ứng dụng <strong>PayPal</strong> hoặc mở link bên dưới:</p>
+                <div class="order-code-box">
+                  <span>Mã đơn:</span>
+                  <strong id="qr-order-code">ORD-0000</strong>
+                </div>
+                <div class="qr-actions">
+                  <a id="paypal-me-link" href="#" target="_blank" rel="noopener" class="cta-btn cta-outline">
+                    Mở PayPal.me
+                  </a>
+                  <button id="btn-copy-paypal" class="cta-btn cta-outline" type="button">
+                    Copy link
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button id="btn-confirm-qr" class="cta-btn cta-primary" type="button">
+              Tôi đã thanh toán qua mã PayPal
+            </button>
+          </div>
+        </div>
+
+        <p id="checkout-error" class="error-text" hidden></p>
+      </div>
+
+      <!-- Order Success View -->
+      <div id="checkout-success-view" hidden>
+        <div class="success-badge">✓ THANH TOÁN THÀNH CÔNG</div>
+        <h3 class="modal-title">Cảm ơn bạn đã đặt hàng!</h3>
+        <p id="success-summary" class="success-summary"></p>
+        <div id="success-downloads" class="success-downloads"></div>
+        <button class="cta-btn cta-outline" type="button" data-close="checkout-modal">
+          Quay lại cửa hàng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cart Modal -->
+  <div id="cart-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog bordered-card" role="dialog" aria-modal="true" aria-labelledby="cart-modal-title">
+      <button class="modal-close" type="button" data-close="cart-modal" aria-label="Đóng">✕</button>
+      <div class="modal-header">
+        <span class="modal-kicker">GIỎ HÀNG CỦA BẠN</span>
+        <h3 id="cart-modal-title" class="modal-title">Cart</h3>
+      </div>
+      <div id="cart-list" class="checkout-items"></div>
+      <div class="checkout-total-row">
+        <span>Tổng cộng</span>
+        <strong id="cart-total">$0.00</strong>
+      </div>
+      <button id="btn-cart-checkout" class="cta-btn cta-primary" type="button">
+        Thanh toán bằng PayPal
+      </button>
+    </div>
+  </div>
+
+  <!-- Subscribe Modal -->
+  <div id="subscribe-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog bordered-card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title">
+      <button class="modal-close" type="button" data-close="subscribe-modal" aria-label="Đóng">✕</button>
+      <div class="modal-header">
+        <span class="modal-kicker">NHẬN THÔNG BÁO LUT MỚI</span>
+        <h3 id="sub-modal-title" class="modal-title">Subscribe</h3>
+      </div>
+      <p class="modal-desc">Nhận thông báo khi có LUT mới và mã giảm giá đặc biệt qua email.</p>
+      <form id="subscribe-form">
+        <input id="subscribe-email" type="email" class="field-input" placeholder="you@example.com" required />
+        <button class="cta-btn cta-primary" type="submit" style="margin-top: 12px;">
+          Đăng ký ngay
+        </button>
+      </form>
+      <p id="subscribe-msg" class="success-text" hidden></p>
+    </div>
+  </div>
+
+  <!-- Auth & Membership Modal -->
+  <div id="auth-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog bordered-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <button class="modal-close" type="button" data-close="auth-modal" aria-label="Đóng">✕</button>
+
+      <!-- Guest View: Login / Register -->
+      <div id="auth-guest-view">
+        <div class="modal-header">
+          <span class="modal-kicker">TÀI KHOẢN &amp; HỘI VIÊN</span>
+          <h3 id="auth-modal-title" class="modal-title">Đăng nhập</h3>
+        </div>
+
+        <div class="pay-tabs auth-tabs" role="tablist">
+          <button class="auth-tab active" data-authtab="login" type="button">Đăng nhập</button>
+          <button class="auth-tab" data-authtab="register" type="button">Đăng ký mới</button>
+        </div>
+
+        <form id="login-form">
+          <label class="field-label">
+            Email
+            <input id="login-email" type="email" class="field-input" placeholder="you@example.com" required />
+          </label>
+          <label class="field-label">
+            Mật khẩu
+            <input id="login-password" type="password" class="field-input" placeholder="••••••" required />
+          </label>
+          <button class="cta-btn cta-primary" type="submit">Đăng nhập</button>
+        </form>
+
+        <form id="register-form" hidden>
+          <label class="field-label">
+            Tên hiển thị
+            <input id="reg-name" type="text" class="field-input" placeholder="Tên của bạn" required />
+          </label>
+          <label class="field-label">
+            Email
+            <input id="reg-email" type="email" class="field-input" placeholder="you@example.com" required />
+          </label>
+          <label class="field-label">
+            Mật khẩu
+            <input id="reg-password" type="password" class="field-input" placeholder="Tối thiểu 6 ký tự gồm chữ và số" minlength="6" required />
+          </label>
+          <button class="cta-btn cta-primary" type="submit">Tạo tài khoản</button>
+        </form>
+
+        <p id="auth-error" class="error-text" hidden></p>
+      </div>
+
+      <!-- Logged-in Member View -->
+      <div id="auth-member-view" hidden>
+        <div class="modal-header">
+          <span class="modal-kicker">THÔNG TIN HỘI VIÊN</span>
+          <h3 id="member-name-heading" class="modal-title">Thành viên</h3>
+        </div>
+
+        <div class="member-status-card">
+          <div>
+            <div id="member-email-display" class="member-email"></div>
+            <div id="member-tier-badge" class="member-tier-badge">Gói: Thành viên Free</div>
+            <div id="member-xu-display" class="member-xu">Số dư ví: 0 Xu</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
+            <button id="btn-member-topup" class="mini-copy-btn" type="button">+ Quyên góp</button>
+            <button id="btn-logout" class="mini-copy-btn" type="button">Đăng xuất</button>
+          </div>
+        </div>
+
+        <div id="vip-upgrade-box" class="vip-box">
+          <p class="modal-desc" style="margin-bottom:10px;">
+            Nâng cấp <strong>Hội viên VIP</strong> (<span id="vip-price-label">490.000đ</span>) để được
+            <strong>giảm <span id="vip-discount-label">20%</span></strong> cho mọi LUT trả phí và lưu lịch sử tải vĩnh viễn.
+          </p>
+          <button id="btn-upgrade-vip" class="cta-btn cta-primary" type="button">
+            Nâng cấp Hội viên VIP ngay
+          </button>
+        </div>
+
+        <div class="member-history-wrap">
+          <div class="proof-header" style="margin-top:14px;">
+            <span>LUT đã sở hữu / Lịch sử đơn</span>
+          </div>
+          <div id="member-orders-list" class="checkout-items"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-up Xu Modal (Nạp tiền thành viên) -->
+  <div id="topup-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog modal-dialog-wide bordered-card" role="dialog" aria-modal="true" aria-labelledby="topup-modal-title">
+      <button class="modal-close" type="button" data-close="topup-modal" aria-label="Đóng">✕</button>
+
+      <div class="topup-banner">
+        <div class="topup-banner-title">QUYÊN GÓP ĐỂ GIÚP TRANG WEB CÓ KINH PHÍ HOẠT ĐỘNG</div>
+        <p class="topup-banner-desc">
+          Bạn có thể chọn quyên góp kinh phí thông qua Chuyển khoản QR ngân hàng hoặc PayPal. Sau khi xác nhận, Xu sẽ được cộng vào tài khoản để đổi LUT nhanh chóng.
+        </p>
+        <div class="topup-balance-line">
+          Bạn đang có <strong id="topup-current-xu">0 Xu</strong>
+        </div>
+      </div>
+
+      <div class="topup-tabs" role="tablist">
+        <button class="topup-tab active" data-topuptab="qr" type="button">Chuyển khoản QR</button>
+        <button class="topup-tab" data-topuptab="paypal" type="button">PayPal</button>
+        <button class="topup-tab" data-topuptab="history" type="button">Lịch sử quyên góp</button>
+      </div>
+
+      <!-- Select & Confirm Panel -->
+      <div id="topup-select-panel">
+        <div class="topup-grid">
+          <div>
+            <h4 id="topup-modal-title" class="topup-col-title">Chọn quyên góp</h4>
+            <div id="topup-packages-list" class="topup-packages-list"></div>
+            <label class="topup-custom-box">
+              <input type="radio" name="topup-pack" value="custom" id="topup-custom-radio" />
+              <span>Nhập số tiền khác (VND)</span>
+              <input id="topup-custom-input" type="number" min="10000" step="1000" placeholder="VD: 150000" class="field-input" style="margin-top:8px;" hidden />
+            </label>
+          </div>
+
+          <div>
+            <h4 class="topup-col-title">Xác nhận</h4>
+            <label class="topup-terms-box">
+              <input id="topup-agree-terms" type="checkbox" checked />
+              <span>Tôi đã đồng ý với <u>Điều khoản &amp; Thỏa thuận</u></span>
+            </label>
+            <div id="topup-summary-box" class="xu-wallet-box" style="margin-top:12px;">
+              <div class="bank-row">
+                <span>Số tiền quyên góp:</span>
+                <strong id="topup-preview-vnd">10,000 VND</strong>
+              </div>
+              <div class="bank-row" style="border-bottom:none;padding-bottom:0;">
+                <span>Xu nhận được:</span>
+                <strong id="topup-preview-xu" style="color:#ffd166;">10 Xu</strong>
+              </div>
+            </div>
+            <button id="btn-topup-execute" class="topup-execute-btn" type="button">
+              THỰC HIỆN
+            </button>
+            <p id="topup-error" class="error-text" hidden></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-up Payment Execution Panel -->
+      <div id="topup-pay-panel" hidden>
+        <div class="qr-wrapper" style="margin-top:12px;">
+          <img id="topup-vietqr-img" class="vietqr-img" alt="Mã VietQR nạp Xu" hidden />
+          <div id="topup-paypal-info" hidden style="text-align:center;">
+            <p class="modal-desc">Mở PayPal.me để thanh toán gói nạp Xu của bạn:</p>
+            <a id="topup-paypal-link" href="#" target="_blank" rel="noopener" class="cta-btn cta-outline" style="margin-bottom:10px;">
+              Mở PayPal.me
+            </a>
+          </div>
+          <div class="bank-info-box">
+            <div class="bank-row"><span>Mã giao dịch:</span><strong id="topup-code-val">NAP-0000</strong></div>
+            <div class="bank-row"><span>Số tiền:</span><strong id="topup-pay-amount">0 VND</strong></div>
+            <div class="bank-row" style="border-bottom:none;"><span>Xu sẽ cộng:</span><strong id="topup-pay-xu" style="color:#ffd166;">0 Xu</strong></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-topup-confirm-done" class="cta-btn cta-primary" type="button">
+            Xác nhận đã quyên góp
+          </button>
+          <button id="btn-topup-back" class="cta-btn cta-outline" type="button" style="width:120px;">
+            Quay lại
+          </button>
+        </div>
+      </div>
+
+      <!-- Top-up History Panel -->
+      <div id="topup-history-panel" hidden>
+        <div id="topup-history-list" class="checkout-items" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden form for Netlify Forms automatic registration tracking -->
+  <form name="member-registrations" data-netlify="true" netlify-honeypot="bot-field" hidden>
+    <input type="text" name="name" />
+    <input type="email" name="email" />
+    <input type="text" name="registeredAt" />
+  </form>
+
+  <script src="config.js"></script>
+  <script src="products.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
