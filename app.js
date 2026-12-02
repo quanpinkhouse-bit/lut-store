@@ -62,16 +62,61 @@
     }
   }
 
+  function randomHex(bytes = 12) {
+    const arr = new Uint8Array(bytes);
+    crypto.getRandomValues(arr);
+    return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function sha256Hex(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function computeLocalSeal(user) {
+    // Integrity check to deter casual DevTools localStorage tampering
+    const raw = `${user.email}|${user.tier}|${Number(user.xuBalance || 0)}|${(user.ownedLuts || []).length}|qng_seal_2026`;
+    let h = 2166136261;
+    for (let i = 0; i < raw.length; i++) {
+      h ^= raw.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16);
+  }
+
   function loadUsers() {
     try {
-      return JSON.parse(localStorage.getItem(USERS_KEY) || "[]");
+      const users = JSON.parse(localStorage.getItem(USERS_KEY) || "[]");
+      let dirty = false;
+      const sanitized = users.map((u) => {
+        const clean = { ...u };
+        if ("password" in clean) {
+          delete clean.password;
+          dirty = true;
+        }
+        if (clean.seal && clean.seal !== computeLocalSeal(clean)) {
+          clean.tier = "free";
+          clean.xuBalance = 0;
+          clean.seal = computeLocalSeal(clean);
+          dirty = true;
+        }
+        return clean;
+      });
+      if (dirty) localStorage.setItem(USERS_KEY, JSON.stringify(sanitized));
+      return sanitized;
     } catch {
       return [];
     }
   }
 
   function saveUsers(users) {
-    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+    const sealed = users.map((u) => {
+      const clean = { ...u };
+      delete clean.password;
+      clean.seal = computeLocalSeal(clean);
+      return clean;
+    });
+    localStorage.setItem(USERS_KEY, JSON.stringify(sealed));
   }
 
   function getCurrentUser() {
@@ -1167,7 +1212,7 @@
       });
     });
 
-    $("#register-form").addEventListener("submit", (e) => {
+    $("#register-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const name = $("#reg-name").value.trim();
       const email = $("#reg-email").value.trim().toLowerCase();
@@ -1187,7 +1232,9 @@
         return;
       }
 
-      users.push({ name, email, password, tier: "free", xuBalance: 0, ownedLuts: [], topupHistory: [] });
+      const salt = randomHex(16);
+      const passwordHash = await sha256Hex(`${salt}:${password}`);
+      users.push({ name, email, salt, passwordHash, tier: "free", xuBalance: 0, ownedLuts: [], topupHistory: [] });
       saveUsers(users);
       setSession(email);
       reportRegistration({ name, email, registeredAt: new Date().toISOString() });
@@ -1195,16 +1242,20 @@
       openAuthModal();
     });
 
-    $("#login-form").addEventListener("submit", (e) => {
+    $("#login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = $("#login-email").value.trim().toLowerCase();
       const password = $("#login-password").value;
       const errEl = $("#auth-error");
 
-      const user = loadUsers().find(
-        (u) => u.email.toLowerCase() === email && u.password === password
-      );
-      if (!user) {
+      const user = loadUsers().find((u) => u.email.toLowerCase() === email);
+      let valid = false;
+      if (user && user.passwordHash && user.salt) {
+        const candidateHash = await sha256Hex(`${user.salt}:${password}`);
+        valid = candidateHash === user.passwordHash;
+      }
+
+      if (!valid) {
         errEl.textContent = "Email hoặc mật khẩu không đúng.";
         errEl.hidden = false;
         return;
