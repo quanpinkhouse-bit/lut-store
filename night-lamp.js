@@ -250,6 +250,9 @@
     baseStyle: "soft",
     baseHeight: 30,
     baseRim: 8,
+    tripodHeight: 105,
+    tripodAngle: 16,
+    tripodLegW: 22,
     ledDiameter: 40,
     capOn: false,
     capStyle: "flat",
@@ -266,8 +269,12 @@
     },
   };
 
-  let meshes = { shade: null, base: null, cap: null };
-  let orbit = { yaw: 0.55, pitch: 0.34, dist: 370 };
+  let meshes = { shade: null, base: null, cap: null, tripodParts: null };
+  let orbit = { yaw: 0.55, pitch: 0.34, dist: 390 };
+
+  function getEffectiveBaseHeight() {
+    return state.baseStyle === "tripod" ? state.tripodHeight : state.baseHeight;
+  }
 
   // ---------- Math & Profile Interpolation ----------
   function evalProfileRadius(tNorm) {
@@ -806,6 +813,290 @@
     return mesh;
   }
 
+  function buildTripodLegMesh(opts) {
+    const {
+      hubR, hubBottomZ, hubH, splayRad, wTop, tTop, wBot, tBot,
+      angleRad, hasCableGuide, flatForPrint,
+    } = opts;
+
+    const rTop = hubR - 2.2;
+    const zTop = hubBottomZ + hubH * 0.52;
+    const rBot = rTop + zTop * Math.tan(splayRad);
+    const legLen = Math.hypot(rBot - rTop, zTop);
+
+    const cosA = Math.cos(angleRad);
+    const sinA = Math.sin(angleRad);
+    const axX = (rTop - rBot) / legLen;
+    const axZ = zTop / legLen;
+
+    // Right-handed orthonormal basis (eT, eN, eAxis) with det = +1
+    let eT, eAxis, eN;
+    if (flatForPrint) {
+      // Lay leg flat on Bambu A1 build plate (length along +Y, width along X, thickness along Z)
+      eT = [1, 0, 0];
+      eAxis = [0, 1, 0];
+      eN = [0, 0, 1];
+    } else {
+      eT = [-sinA, cosA, 0];
+      eAxis = [axX * cosA, axX * sinA, axZ];
+      eN = [
+        eT[1] * eAxis[2] - eT[2] * eAxis[1],
+        eT[2] * eAxis[0] - eT[0] * eAxis[2],
+        eT[0] * eAxis[1] - eT[1] * eAxis[0],
+      ];
+    }
+
+    const segU = 28;
+    const segV = 18;
+    const rings = [];
+
+    const superSign = (v, exp) => (v < 0 ? -Math.pow(-v, exp) : Math.pow(v, exp));
+
+    for (let iv = 0; iv <= segV; iv++) {
+      const s = iv / segV;
+      // Smooth slight taper with subtle rounded shoulder near top
+      const W = wBot + (wTop - wBot) * s;
+      const T = tBot + (tTop - tBot) * s;
+
+      // Centerline point
+      let cx, cy, cz;
+      if (flatForPrint) {
+        cx = 0;
+        cy = (s - 0.5) * legLen;
+        cz = 0;
+      } else {
+        const r = rBot + (rTop - rBot) * s;
+        cx = r * cosA;
+        cy = r * sinA;
+        cz = zTop * s;
+      }
+
+      const ring = [];
+      for (let iu = 0; iu < segU; iu++) {
+        const th = (iu / segU) * Math.PI * 2;
+        const ut = (W * 0.5) * superSign(Math.cos(th), 0.42);
+        let un = (T * 0.5) * superSign(Math.sin(th), 0.42);
+
+        // Subtle cable routing guide rib on inner face (-eN) of Leg 2 near lower third
+        if (hasCableGuide && s >= 0.18 && s <= 0.34 && Math.sin(th) < -0.55) {
+          const lobe = Math.sin(((s - 0.18) / 0.16) * Math.PI);
+          const arch = Math.cos(((th - 1.5 * Math.PI) / 0.9) * Math.PI * 0.5);
+          if (arch > 0) un -= 2.4 * lobe * arch;
+        }
+
+        let px = cx + ut * eT[0] + un * eN[0];
+        let py = cy + ut * eT[1] + un * eN[1];
+        let pz = cz + ut * eT[2] + un * eN[2];
+
+        // Keep floor foot 100% flat at z = 0 in assembled mode (trim slant cleanly)
+        if (!flatForPrint && iv === 0) {
+          pz = 0;
+        }
+        ring.push([px, py, pz]);
+      }
+      rings.push(ring);
+    }
+
+    // Add top mating tenon/plug step (2 extra rings) for clean socket fit
+    const tenonW = wTop * 0.72 - PETG_CLEARANCE;
+    const tenonT = tTop * 0.68 - PETG_CLEARANCE;
+    for (const extraLen of [0.2, 6.0]) {
+      const ring = [];
+      let cx, cy, cz;
+      if (flatForPrint) {
+        cx = 0;
+        cy = 0.5 * legLen + extraLen;
+        cz = 0;
+      } else {
+        const r = rTop + axX * extraLen;
+        cx = r * cosA;
+        cy = r * sinA;
+        cz = Math.min(hubBottomZ + hubH - 2.0, zTop + axZ * extraLen);
+      }
+      for (let iu = 0; iu < segU; iu++) {
+        const th = (iu / segU) * Math.PI * 2;
+        const ut = (tenonW * 0.5) * superSign(Math.cos(th), 0.42);
+        const un = (tenonT * 0.5) * superSign(Math.sin(th), 0.42);
+        ring.push([
+          cx + ut * eT[0] + un * eN[0],
+          cy + ut * eT[1] + un * eN[1],
+          cz + ut * eT[2] + un * eN[2],
+        ]);
+      }
+      rings.push(ring);
+    }
+
+    // Shift flat print mesh so its bottom rests cleanly on z = 0
+    if (flatForPrint) {
+      let minZ = Infinity;
+      for (const ring of rings) {
+        for (const p of ring) if (p[2] < minZ) minZ = p[2];
+      }
+      for (const ring of rings) {
+        for (const p of ring) p[2] -= minZ;
+      }
+    }
+
+    const totalRings = rings.length - 1;
+    const smoothNorms = computeGridNormals(rings, false);
+    const pos = [];
+    const nrm = [];
+
+    for (let iv = 0; iv < totalRings; iv++) {
+      const isStep = iv === segV; // crisp shoulder between leg body & tenon
+      for (let iu = 0; iu < segU; iu++) {
+        const next = (iu + 1) % segU;
+        if (isStep) {
+          pushQuad(pos, nrm, rings[iv][iu], rings[iv][next], rings[iv + 1][next], rings[iv + 1][iu]);
+        } else {
+          pushQuad(
+            pos, nrm,
+            rings[iv][iu], rings[iv][next], rings[iv + 1][next], rings[iv + 1][iu],
+            smoothNorms[iv][iu], smoothNorms[iv][next], smoothNorms[iv + 1][next], smoothNorms[iv + 1][iu]
+          );
+        }
+      }
+    }
+
+    // Bottom cap (outward normal -eAxis / -Z)
+    const botCenter = [0, 0, 0];
+    for (const p of rings[0]) {
+      botCenter[0] += p[0]; botCenter[1] += p[1]; botCenter[2] += p[2];
+    }
+    botCenter[0] /= segU; botCenter[1] /= segU; botCenter[2] /= segU;
+    for (let iu = 0; iu < segU; iu++) {
+      const next = (iu + 1) % segU;
+      pushTri(pos, nrm, botCenter, rings[0][next], rings[0][iu]);
+    }
+
+    // Top tenon cap (outward normal +eAxis)
+    const topRing = rings[totalRings];
+    const topCenter = [0, 0, 0];
+    for (const p of topRing) {
+      topCenter[0] += p[0]; topCenter[1] += p[1]; topCenter[2] += p[2];
+    }
+    topCenter[0] /= segU; topCenter[1] /= segU; topCenter[2] /= segU;
+    for (let iu = 0; iu < segU; iu++) {
+      const next = (iu + 1) % segU;
+      pushTri(pos, nrm, topCenter, topRing[iu], topRing[next]);
+    }
+
+    return finalizeMesh(pos, nrm);
+  }
+
+  function buildTripodBase() {
+    const hubH = 22;
+    const totalH = state.tripodHeight;
+    const hubBottomZ = Math.max(35, totalH - hubH);
+    const neckR = state.bottomRadius;
+    const shadeInnerR = Math.max(12, neckR - state.wallThickness);
+    const collarOuterR = Math.max(12, shadeInnerR - 2.6 - PETG_CLEARANCE);
+    const collarH = 8.4;
+    const maxBoreR = Math.max(10, collarOuterR - 2.8);
+    const e27BoreR = Math.min(maxBoreR, (state.ledDiameter + 1.0) / 2);
+    const hubR = Math.max(neckR + 11, 48);
+
+    // 1. Central Nordic Hub (De_Tron_Base) built at z = 0..hubH+collarH
+    const prof = [
+      [e27BoreR, 0],
+      [Math.max(e27BoreR + 2, hubR - 0.8), 0],
+      [hubR, 0.8],
+      [hubR, hubH - 1.2],
+      [hubR - 1.2, hubH],
+      [collarOuterR, hubH],
+      [collarOuterR, hubH + collarH],
+      [e27BoreR, hubH + collarH],
+    ];
+    const hubLathe = buildLatheSolid(prof, 180);
+    const pos = Array.from(hubLathe.positions);
+    const nrm = Array.from(hubLathe.normals);
+
+    // 3-Lug Bayonet Male Lugs on Hub top collar (60°, 180°, 300°) + end-stops
+    const lugOuterR = Math.max(collarOuterR + 1.5, shadeInnerR - PETG_CLEARANCE);
+    const lugArc = (28 * Math.PI) / 180;
+    const stopArc = (5 * Math.PI) / 180;
+    for (let k = 0; k < 3; k++) {
+      const aCenter = (k * 2 * Math.PI) / 3 + Math.PI / 3;
+      appendBayonetLug(pos, nrm, collarOuterR - 0.4, lugOuterR, hubH + 4.0, hubH + collarH, aCenter - lugArc / 2, aCenter + lugArc / 2, "bottom-out", 16);
+      appendBayonetLug(pos, nrm, collarOuterR - 0.4, lugOuterR, hubH, hubH + collarH, aCenter + lugArc / 2 - stopArc, aCenter + lugArc / 2, "none", 4);
+    }
+
+    // 3 Perimeter Leg-Socket Collars evenly spaced at 0°, 120°, 240° (matching Stativ_Gross)
+    const socketArc = (30 * Math.PI) / 180;
+    for (let k = 0; k < 3; k++) {
+      const aLeg = (k * 2 * Math.PI) / 3;
+      appendBayonetLug(pos, nrm, hubR - 2.0, hubR + 4.2, 0.8, hubH - 1.2, aLeg - socketArc / 2, aLeg + socketArc / 2, "none", 12);
+    }
+
+    const printHub = finalizeMesh(pos, nrm);
+
+    // 2. Build 3 Tapered Nordic Legs (assembled upright + flat print-plate versions)
+    const splayRad = (state.tripodAngle * Math.PI) / 180;
+    const wTop = state.tripodLegW;
+    const tTop = wTop * 0.85;
+    const wBot = wTop * 0.68;
+    const tBot = wTop * 0.62;
+    const legAngles = [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3];
+
+    const legs = [];
+    const printLegs = [];
+    for (let k = 0; k < 3; k++) {
+      const common = {
+        hubR,
+        hubBottomZ,
+        hubH,
+        splayRad,
+        wTop,
+        tTop,
+        wBot,
+        tBot,
+        angleRad: legAngles[k],
+        hasCableGuide: k === 1, // Chan_2_Lo_Day
+      };
+      legs.push(buildTripodLegMesh({ ...common, flatForPrint: false }));
+      printLegs.push(buildTripodLegMesh({ ...common, flatForPrint: true }));
+    }
+
+    // Compute combined metrics & bounds for Specs Table & Print Checks
+    let totVol = printHub.volumeCm3;
+    let totPetg = printHub.petgGrams;
+    let totTri = printHub.triangles;
+    let minX = printHub.bounds.minX, maxX = printHub.bounds.maxX;
+    let minY = printHub.bounds.minY, maxY = printHub.bounds.maxY;
+    for (const lg of legs) {
+      totVol += lg.volumeCm3;
+      totPetg += lg.petgGrams;
+      totTri += lg.triangles;
+      if (lg.bounds.minX < minX) minX = lg.bounds.minX;
+      if (lg.bounds.maxX > maxX) maxX = lg.bounds.maxX;
+      if (lg.bounds.minY < minY) minY = lg.bounds.minY;
+      if (lg.bounds.maxY > maxY) maxY = lg.bounds.maxY;
+    }
+
+    const summaryBase = {
+      volumeCm3: totVol,
+      petgGrams: totPetg,
+      triangles: totTri,
+      bounds: { minX, maxX, minY, maxY, minZ: 0, maxZ: totalH + collarH },
+      lipZ: totalH,
+      pocketDia: e27BoreR * 2,
+      pocketDepth: hubH + collarH,
+    };
+
+    return {
+      summaryBase,
+      tripodParts: {
+        hub: printHub,
+        legs,
+        printHub,
+        printLegs,
+        legAngles,
+        hubBottomZ,
+        hubH,
+      },
+    };
+  }
+
   function buildCapMesh() {
     const topR = evalProfileRadius(1.0);
     const plugR = Math.max(10, topR - state.wallThickness - PETG_CLEARANCE);
@@ -872,22 +1163,24 @@
     for (const part of partsList) {
       const pos = part.mesh.positions;
       const nrm = part.mesh.faceNormals || part.mesh.normals;
+      const dx = part.offsetX || 0;
+      const dy = part.offsetY || 0;
       const dz = part.offsetZ || 0;
       for (let i = 0; i < pos.length; i += 9) {
         view.setFloat32(offset, nrm[i], true);
         view.setFloat32(offset + 4, nrm[i + 1], true);
         view.setFloat32(offset + 8, nrm[i + 2], true);
 
-        view.setFloat32(offset + 12, pos[i], true);
-        view.setFloat32(offset + 16, pos[i + 1], true);
+        view.setFloat32(offset + 12, pos[i] + dx, true);
+        view.setFloat32(offset + 16, pos[i + 1] + dy, true);
         view.setFloat32(offset + 20, pos[i + 2] + dz, true);
 
-        view.setFloat32(offset + 24, pos[i + 3], true);
-        view.setFloat32(offset + 28, pos[i + 4], true);
+        view.setFloat32(offset + 24, pos[i + 3] + dx, true);
+        view.setFloat32(offset + 28, pos[i + 4] + dy, true);
         view.setFloat32(offset + 32, pos[i + 5] + dz, true);
 
-        view.setFloat32(offset + 36, pos[i + 6], true);
-        view.setFloat32(offset + 40, pos[i + 7], true);
+        view.setFloat32(offset + 36, pos[i + 6] + dx, true);
+        view.setFloat32(offset + 40, pos[i + 7] + dy, true);
         view.setFloat32(offset + 44, pos[i + 8] + dz, true);
 
         view.setUint16(offset + 48, 0, true);
@@ -1037,27 +1330,59 @@
 
   function exportBambu3MF(filename) {
     const shadeW = meshes.shade.bounds.maxX - meshes.shade.bounds.minX;
-    const baseW = meshes.base.bounds.maxX - meshes.base.bounds.minX;
-    const gap = 14;
-
-    const shadeX = 128 - (baseW * 0.5 + gap * 0.5);
-    const baseX = 128 + (shadeW * 0.5 + gap * 0.5);
-    const centerY = 128;
-
     const objects = [];
     const items = [];
     const matHex = (hex) => `${hex.toUpperCase()}FF`;
 
-    objects.push(meshTo3mfObjectXml(2, "Shade_PETG", meshes.shade, 0));
-    items.push(`<item objectid="2" transform="1 0 0 0 1 0 0 0 1 ${shadeX.toFixed(2)} ${centerY.toFixed(2)} 0"/>`);
+    if (state.baseStyle === "tripod" && meshes.tripodParts) {
+      const tp = meshes.tripodParts;
+      const hubW = tp.printHub.bounds.maxX - tp.printHub.bounds.minX;
+      const legW = tp.printLegs[0].bounds.maxX - tp.printLegs[0].bounds.minX;
+      const legSpacing = legW + 8;
 
-    objects.push(meshTo3mfObjectXml(3, "Base_PETG", meshes.base, 1));
-    items.push(`<item objectid="3" transform="1 0 0 0 1 0 0 0 1 ${baseX.toFixed(2)} ${centerY.toFixed(2)} 0"/>`);
+      // Plate 1 layout (256 × 256 mm Bambu Lab A1): Shade left, Tripod Hub top-right, 3 Flat Legs bottom-right
+      const shadeX = Math.max(shadeW * 0.5 + 8, 72);
+      const hubX = Math.min(256 - hubW * 0.5 - 8, shadeX + shadeW * 0.5 + hubW * 0.5 + 12);
+      const hubY = 186;
 
-    if (meshes.cap) {
-      objects.push(meshTo3mfObjectXml(4, "Cap_PETG", meshes.cap, 2));
-      const capY = Math.max(45, centerY - baseW * 0.5 - 52);
-      items.push(`<item objectid="4" transform="1 0 0 0 1 0 0 0 1 ${baseX.toFixed(2)} ${capY.toFixed(2)} 0"/>`);
+      objects.push(meshTo3mfObjectXml(2, "Shade_PETG", meshes.shade, 0));
+      items.push(`<item objectid="2" transform="1 0 0 0 1 0 0 0 1 ${shadeX.toFixed(2)} 128.00 0"/>`);
+
+      objects.push(meshTo3mfObjectXml(3, "De_Tron_Base", tp.printHub, 1));
+      items.push(`<item objectid="3" transform="1 0 0 0 1 0 0 0 1 ${hubX.toFixed(2)} ${hubY.toFixed(2)} 0"/>`);
+
+      const legNames = ["Chan_1_QNG_Light", "Chan_2_Lo_Day", "Chan_3"];
+      const legStartX = hubX - legSpacing;
+      const legY = 66;
+      for (let i = 0; i < 3; i++) {
+        const oid = 4 + i;
+        const lx = Math.max(legW * 0.5 + 6, Math.min(256 - legW * 0.5 - 6, legStartX + i * legSpacing));
+        objects.push(meshTo3mfObjectXml(oid, legNames[i], tp.printLegs[i], 1));
+        items.push(`<item objectid="${oid}" transform="1 0 0 0 1 0 0 0 1 ${lx.toFixed(2)} ${legY.toFixed(2)} 0"/>`);
+      }
+
+      if (meshes.cap) {
+        objects.push(meshTo3mfObjectXml(7, "Cap_PETG", meshes.cap, 2));
+        items.push(`<item objectid="7" transform="1 0 0 0 1 0 0 0 1 ${shadeX.toFixed(2)} 34.00 0"/>`);
+      }
+    } else {
+      const baseW = meshes.base.bounds.maxX - meshes.base.bounds.minX;
+      const gap = 14;
+      const shadeX = 128 - (baseW * 0.5 + gap * 0.5);
+      const baseX = 128 + (shadeW * 0.5 + gap * 0.5);
+      const centerY = 128;
+
+      objects.push(meshTo3mfObjectXml(2, "Shade_PETG", meshes.shade, 0));
+      items.push(`<item objectid="2" transform="1 0 0 0 1 0 0 0 1 ${shadeX.toFixed(2)} ${centerY.toFixed(2)} 0"/>`);
+
+      objects.push(meshTo3mfObjectXml(3, "Base_PETG", meshes.base, 1));
+      items.push(`<item objectid="3" transform="1 0 0 0 1 0 0 0 1 ${baseX.toFixed(2)} ${centerY.toFixed(2)} 0"/>`);
+
+      if (meshes.cap) {
+        objects.push(meshTo3mfObjectXml(4, "Cap_PETG", meshes.cap, 2));
+        const capY = Math.max(45, centerY - baseW * 0.5 - 52);
+        items.push(`<item objectid="4" transform="1 0 0 0 1 0 0 0 1 ${baseX.toFixed(2)} ${capY.toFixed(2)} 0"/>`);
+      }
     }
 
     const modelXml =
@@ -1532,8 +1857,9 @@
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    const totalH = state.baseHeight + state.shadeHeight;
-    const centerZ = state.viewMode === "base" ? state.baseHeight * 0.5 : totalH * 0.5;
+    const baseH = getEffectiveBaseHeight();
+    const totalH = baseH + state.shadeHeight;
+    const centerZ = state.viewMode === "base" ? baseH * 0.5 : totalH * 0.5;
     const eye = [
       orbit.dist * Math.cos(orbit.pitch) * Math.sin(orbit.yaw),
       -orbit.dist * Math.cos(orbit.pitch) * Math.cos(orbit.yaw),
@@ -1548,16 +1874,17 @@
     gl.uniform3fv(gl.getUniformLocation(glProg, "uEyePos"), eye);
     const lampRgb = kelvinToRgb(state.kelvin);
     gl.uniform3fv(gl.getUniformLocation(glProg, "uLampColor"), lampRgb);
-    gl.uniform3fv(gl.getUniformLocation(glProg, "uLampPos"), [0, 0, state.baseHeight + state.shadeHeight * 0.35]);
+    gl.uniform3fv(gl.getUniformLocation(glProg, "uLampPos"), [0, 0, baseH + state.shadeHeight * 0.35]);
     gl.uniform1f(gl.getUniformLocation(glProg, "uAmbient"), state.env === "day" ? 0.38 : 0.16);
 
     const aPos = gl.getAttribLocation(glProg, "aPos");
     const aNorm = gl.getAttribLocation(glProg, "aNorm");
 
-    const drawPart = (bufObj, hexColor, offsetZ, glowMult, specStrength = 0.24, isShadow = 0) => {
+    const drawPart = (bufObj, hexColor, offsetVec, glowMult, specStrength = 0.24, isShadow = 0) => {
       if (!bufObj) return;
+      const off = Array.isArray(offsetVec) ? offsetVec : [0, 0, offsetVec];
       gl.uniform3fv(gl.getUniformLocation(glProg, "uColor"), hexToRgb(hexColor));
-      gl.uniform3fv(gl.getUniformLocation(glProg, "uOffset"), [0, 0, offsetZ]);
+      gl.uniform3fv(gl.getUniformLocation(glProg, "uOffset"), off);
       const glow = state.lightOn ? (state.brightness / 100) * glowMult : 0;
       gl.uniform1f(gl.getUniformLocation(glProg, "uGlowStrength"), glow);
       gl.uniform1f(gl.getUniformLocation(glProg, "uSpecStrength"), specStrength);
@@ -1575,6 +1902,7 @@
     };
 
     const explodeGap = state.viewMode === "exploded" ? 32 : 0;
+    const legExplode = state.viewMode === "exploded" ? 24 : 0;
     const showBase = state.viewMode === "assembled" || state.viewMode === "exploded" || state.viewMode === "base";
     const showShade = state.viewMode === "assembled" || state.viewMode === "exploded" || state.viewMode === "shade";
     const showCap = state.capOn && (state.viewMode === "assembled" || state.viewMode === "exploded" || state.viewMode === "cap");
@@ -1584,9 +1912,26 @@
       drawPart(glBuffers.shadow, "#000000", 0, 0, 0, 1);
       gl.depthMask(true);
     }
-    if (showBase) drawPart(glBuffers.base, state.colors.base, 0, 0.14, 0.32, 0);
-    if (showShade) drawPart(glBuffers.shade, state.colors.shade, state.baseHeight + explodeGap, 1.4, 0.26, 0);
-    if (showCap) drawPart(glBuffers.cap, state.colors.cap, state.baseHeight + state.shadeHeight + explodeGap * 2, 0.26, 0.3, 0);
+    if (showBase) {
+      if (state.baseStyle === "tripod" && meshes.tripodParts && glBuffers.tripodHub) {
+        drawPart(glBuffers.tripodHub, state.colors.base, [0, 0, meshes.tripodParts.hubBottomZ], 0.14, 0.32, 0);
+        for (let i = 0; i < glBuffers.tripodLegs.length; i++) {
+          const a = meshes.tripodParts.legAngles[i];
+          drawPart(
+            glBuffers.tripodLegs[i],
+            state.colors.base,
+            [Math.cos(a) * legExplode, Math.sin(a) * legExplode, 0],
+            0.12,
+            0.30,
+            0
+          );
+        }
+      } else {
+        drawPart(glBuffers.base, state.colors.base, 0, 0.14, 0.32, 0);
+      }
+    }
+    if (showShade) drawPart(glBuffers.shade, state.colors.shade, baseH + explodeGap, 1.4, 0.26, 0);
+    if (showCap) drawPart(glBuffers.cap, state.colors.cap, baseH + state.shadeHeight + explodeGap * 2, 0.26, 0.3, 0);
   }
 
   // ---------- Rebuild & Diagnostics ----------
@@ -1595,12 +1940,27 @@
     state.points[0].z = 0;
 
     meshes.shade = buildShadeMesh();
-    meshes.base = buildBaseMesh();
+    if (state.baseStyle === "tripod") {
+      const built = buildTripodBase();
+      meshes.base = built.summaryBase;
+      meshes.tripodParts = built.tripodParts;
+    } else {
+      meshes.base = buildBaseMesh();
+      meshes.tripodParts = null;
+    }
     meshes.cap = state.capOn ? buildCapMesh() : null;
 
     if (gl) {
       glBuffers.shade = uploadMeshToGL(meshes.shade);
-      glBuffers.base = uploadMeshToGL(meshes.base);
+      if (state.baseStyle === "tripod" && meshes.tripodParts) {
+        glBuffers.base = null;
+        glBuffers.tripodHub = uploadMeshToGL(meshes.tripodParts.hub);
+        glBuffers.tripodLegs = meshes.tripodParts.legs.map((lg) => uploadMeshToGL(lg));
+      } else {
+        glBuffers.base = uploadMeshToGL(meshes.base);
+        glBuffers.tripodHub = null;
+        glBuffers.tripodLegs = [];
+      }
       glBuffers.cap = meshes.cap ? uploadMeshToGL(meshes.cap) : null;
     }
 
@@ -1616,7 +1976,8 @@
     const bb = meshes.base.bounds;
     const maxW = Math.round(Math.max(sb.maxX - sb.minX, bb.maxX - bb.minX));
     const capH = meshes.cap ? meshes.cap.bounds.maxZ - meshes.cap.bounds.minZ : 0;
-    const totalH = Math.round(state.baseHeight + state.shadeHeight + capH);
+    const baseH = getEffectiveBaseHeight();
+    const totalH = Math.round(baseH + state.shadeHeight + capH);
 
     $("#assembled-size-readout").textContent = `Kích thước lắp ráp: ${maxW} × ${maxW} × ${totalH} mm`;
 
@@ -1637,9 +1998,9 @@
           : `Góc overhang ${meshes.shade.maxOverhangDeg}° (> 45° với PETG) — nên tăng quạt 50% hoặc uốn dáng bớt dốc.`,
     });
     checks.push({
-      ok: maxW <= 250 && totalH <= 250,
+      ok: maxW <= 250 && (state.baseStyle === "tripod" ? state.shadeHeight <= 250 : totalH <= 250),
       text:
-        maxW <= 250 && totalH <= 250
+        maxW <= 250 && (state.baseStyle === "tripod" ? state.shadeHeight <= 250 : totalH <= 250)
           ? `Kích thước ${maxW} × ${totalH} mm — vừa chuẩn bàn in Bambu Lab A1 (256 × 256 × 256 mm).`
           : `Kích thước ${maxW} × ${totalH} mm vượt chuẩn bàn in Bambu Lab A1 (256 mm).`,
     });
@@ -1654,6 +2015,12 @@
       ok: true,
       text: `Ngàm khóa xoay 3 chấu (chia đều 120°) chuẩn PETG (khe hở ${PETG_CLEARANCE.toFixed(2)} mm) + vát 45° in không cần support.`,
     });
+    if (state.baseStyle === "tripod") {
+      checks.push({
+        ok: true,
+        text: `Đế 3 chân Stativ tách sẵn 4 phần phẳng (1 Đế tròn + 3 Chân nằm ngang có kẹp dây) — in trên bàn A1 không cần support.`,
+      });
+    }
     if (state.capOn && state.capStyle === "dome") {
       checks.push({
         ok: false,
@@ -1675,7 +2042,7 @@
     // Specs table (PETG 1.27 g/cm³)
     const rows = [
       { label: "Chụp đèn", mesh: meshes.shade },
-      { label: "Đế đèn", mesh: meshes.base },
+      { label: state.baseStyle === "tripod" ? "Đế 3 chân (4 phần)" : "Đế đèn", mesh: meshes.base },
     ];
     if (meshes.cap) rows.push({ label: "Nắp trên", mesh: meshes.cap });
 
@@ -1705,18 +2072,38 @@
         <td>${totTri.toLocaleString("en-US")}</td>
       </tr>`;
 
+    // Live estimated print price based on PETG grams (2,600 VND / g)
+    const PETG_PRICE_PER_GRAM = 2600;
+    const totalGramsRounded = Math.round(totPetg);
+    const totalVnd = totalGramsRounded * PETG_PRICE_PER_GRAM;
+    const fmtVnd = (n) => `${n.toLocaleString("vi-VN")} đ`;
+    const priceTotalEl = $("#price-estimate-total");
+    const priceSubEl = $("#price-estimate-sub");
+    if (priceTotalEl) priceTotalEl.textContent = fmtVnd(totalVnd);
+    if (priceSubEl) {
+      const partBreak = rows
+        .map((r) => `${r.label}: ${fmtVnd(Math.round(r.mesh.petgGrams) * PETG_PRICE_PER_GRAM)}`)
+        .join(" · ");
+      priceSubEl.textContent = `${totalGramsRounded} g × 2.600đ/g (${partBreak})`;
+    }
+
     // Store live lamp specs on the Zalo quote button for 1-click copy when opening zalo.me/0379003810
     const quoteLink = $("#btn-order-quote");
     if (quoteLink) {
       quoteLink.href = "https://zalo.me/0379003810";
+      const baseDesc =
+        state.baseStyle === "tripod"
+          ? `Đế 3 chân Stativ tách 4 phần (cao ${state.tripodHeight}mm, choãi ${state.tripodAngle}°, chân ${state.tripodLegW}mm, lỗ E27 Ø${state.ledDiameter}mm)`
+          : `${state.baseStyle} (cao ${state.baseHeight}mm, lỗ E27 Ø${state.ledDiameter}mm)`;
       quoteLink.dataset.quoteText = [
         "Chào Quan.NG, mình muốn đặt in 3D (Bambu Lab A1 · Nhựa PETG) mẫu đèn ngủ vừa thiết kế:",
         `- Kích thước: ${maxW} x ${maxW} x ${totalH} mm`,
         `- Họa tiết: ${state.pattern} (lặp ${state.patternCount}, sâu ${state.patternDepth}mm, xoắn ${state.twist}°)`,
-        `- Đế đèn: ${state.baseStyle} (cao ${state.baseHeight}mm, lỗ LED Ø${state.ledDiameter}mm)`,
+        `- Đế đèn: ${baseDesc}`,
         `- Nắp trên: ${state.capOn ? state.capStyle : "Không dùng"}`,
         `- Màu nhựa PETG: Chụp ${state.colors.shade}, Đế ${state.colors.base}${state.capOn ? `, Nắp ${state.colors.cap}` : ""}`,
-        `- Ước tính PETG: ~${Math.round(totPetg)} g (${totVol.toFixed(1)} cm³)`,
+        `- Ước tính PETG: ~${totalGramsRounded} g (${totVol.toFixed(1)} cm³)`,
+        `- Giá đèn dự toán (2.600đ/g): ${fmtVnd(totalVnd)}`,
       ].join("\n");
     }
   }
@@ -1752,6 +2139,20 @@
 
     $("#ctrl-baseRim").value = state.baseRim;
     $("#val-baseRim").textContent = `${state.baseRim} mm`;
+
+    $("#ctrl-tripodHeight").value = state.tripodHeight;
+    $("#val-tripodHeight").textContent = `${state.tripodHeight} mm`;
+
+    $("#ctrl-tripodAngle").value = state.tripodAngle;
+    $("#val-tripodAngle").textContent = `${state.tripodAngle}°`;
+
+    $("#ctrl-tripodLegW").value = state.tripodLegW;
+    $("#val-tripodLegW").textContent = `${state.tripodLegW} mm`;
+
+    const isTripod = state.baseStyle === "tripod";
+    $("#base-round-controls").hidden = isTripod;
+    $("#base-curve-btns").hidden = isTripod;
+    $("#base-tripod-controls").hidden = !isTripod;
 
     $("#ctrl-ledDiameter").value = state.ledDiameter;
     $("#val-ledDiameter").textContent = `Ø ${state.ledDiameter} mm`;
@@ -1958,6 +2359,9 @@
     bindSlider("patternVCount", "patternVCount");
     bindSlider("baseHeight", "baseHeight");
     bindSlider("baseRim", "baseRim");
+    bindSlider("tripodHeight", "tripodHeight");
+    bindSlider("tripodAngle", "tripodAngle");
+    bindSlider("tripodLegW", "tripodLegW");
     bindSlider("ledDiameter", "ledDiameter");
     bindSlider("capVent", "capVent");
 
@@ -1973,8 +2377,10 @@
       const btn = e.target.closest(".chip");
       if (!btn) return;
       state.baseStyle = btn.dataset.basestyle;
-      state.basePoints = (BASE_TEMPLATES[state.baseStyle] || BASE_TEMPLATES.soft).map((pt) => ({ ...pt }));
-      state.selectedBasePt = Math.min(1, state.basePoints.length - 1);
+      if (state.baseStyle !== "tripod") {
+        state.basePoints = (BASE_TEMPLATES[state.baseStyle] || BASE_TEMPLATES.soft).map((pt) => ({ ...pt }));
+        state.selectedBasePt = Math.min(1, state.basePoints.length - 1);
+      }
       syncControlsFromState();
       rebuildAll();
     });
@@ -2165,18 +2571,37 @@
       exportBinarySTL([{ mesh: meshes.shade, offsetZ: 0 }], "quanng-lamp-shade.stl");
     });
     $("#btn-export-base").addEventListener("click", () => {
-      exportBinarySTL([{ mesh: meshes.base, offsetZ: 0 }], "quanng-lamp-base.stl");
+      if (state.baseStyle === "tripod" && meshes.tripodParts) {
+        const tp = meshes.tripodParts;
+        const hubR = (tp.printHub.bounds.maxX - tp.printHub.bounds.minX) * 0.5;
+        const legW = tp.printLegs[0].bounds.maxX - tp.printLegs[0].bounds.minX;
+        const gap = legW + 8;
+        const parts = [
+          { mesh: tp.printHub, offsetX: 0, offsetY: 0, offsetZ: 0 },
+          { mesh: tp.printLegs[0], offsetX: hubR + 12 + legW * 0.5, offsetY: 0, offsetZ: 0 },
+          { mesh: tp.printLegs[1], offsetX: hubR + 12 + legW * 0.5 + gap, offsetY: 0, offsetZ: 0 },
+          { mesh: tp.printLegs[2], offsetX: hubR + 12 + legW * 0.5 + gap * 2, offsetY: 0, offsetZ: 0 },
+        ];
+        exportBinarySTL(parts, "quanng-tripod-base-4parts-a1.stl");
+      } else {
+        exportBinarySTL([{ mesh: meshes.base, offsetZ: 0 }], "quanng-lamp-base.stl");
+      }
     });
     $("#btn-export-cap").addEventListener("click", () => {
       if (!meshes.cap) return;
       exportBinarySTL([{ mesh: meshes.cap, offsetZ: 0 }], "quanng-lamp-cap.stl");
     });
     $("#btn-export-all").addEventListener("click", () => {
-      const parts = [
-        { mesh: meshes.base, offsetZ: 0 },
-        { mesh: meshes.shade, offsetZ: state.baseHeight },
-      ];
-      if (meshes.cap) parts.push({ mesh: meshes.cap, offsetZ: state.baseHeight + state.shadeHeight });
+      const baseH = getEffectiveBaseHeight();
+      const parts = [];
+      if (state.baseStyle === "tripod" && meshes.tripodParts) {
+        parts.push({ mesh: meshes.tripodParts.hub, offsetZ: meshes.tripodParts.hubBottomZ });
+        for (const lg of meshes.tripodParts.legs) parts.push({ mesh: lg, offsetZ: 0 });
+      } else {
+        parts.push({ mesh: meshes.base, offsetZ: 0 });
+      }
+      parts.push({ mesh: meshes.shade, offsetZ: baseH });
+      if (meshes.cap) parts.push({ mesh: meshes.cap, offsetZ: baseH + state.shadeHeight });
       exportBinarySTL(parts, "quanng-lamp-assembled.stl");
     });
   }

@@ -15,7 +15,7 @@
     href="https://fonts.googleapis.com/css2?family=Audiowide&family=Space+Mono:wght@400;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="night-lamp.css" />
+  <link rel="stylesheet" href="night-lamp.css?v=20261219c" />
 </head>
 <body>
   <!-- Top Header -->
@@ -140,32 +140,62 @@
       <div class="panel-section">
         <div class="section-row-between">
           <h2 class="panel-title" style="margin:0;">Đế đèn (Base)</h2>
-          <div class="mini-btn-group">
+          <div id="base-curve-btns" class="mini-btn-group">
             <button id="btn-base-add-pt" class="mini-btn" type="button">+ Điểm</button>
             <button id="btn-base-del-pt" class="mini-btn" type="button">− Xóa</button>
             <button id="btn-base-reset-pt" class="mini-btn" type="button">Đặt lại</button>
           </div>
         </div>
-        <canvas id="base-profile-canvas" class="editor-canvas" width="290" height="125"></canvas>
-        <div id="base-point-info" class="canvas-caption">Kéo các điểm để uốn dáng đế đèn mềm mại</div>
 
         <div id="base-style-grid" class="chip-grid" style="margin-top:8px;">
           <button class="chip" data-basestyle="straight" type="button">Thẳng</button>
           <button class="chip" data-basestyle="flared" type="button">Chân loe</button>
           <button class="chip active" data-basestyle="soft" type="button">Mềm mại</button>
           <button class="chip" data-basestyle="stepped" type="button">Bậc thang</button>
+          <button class="chip" data-basestyle="tripod" type="button" style="grid-column: span 2;">Đế 3 chân (Stativ · Tách 4 phần A1)</button>
         </div>
-        <div class="slider-group">
-          <label class="slider-row">
-            <span>Chiều cao đế</span>
-            <strong id="val-baseHeight">30 mm</strong>
-            <input id="ctrl-baseHeight" type="range" min="20" max="60" step="1" value="30" />
-          </label>
-          <label class="slider-row">
-            <span>Độ rộng viền đế</span>
-            <strong id="val-baseRim">8 mm</strong>
-            <input id="ctrl-baseRim" type="range" min="3" max="25" step="1" value="8" />
-          </label>
+
+        <div id="base-round-controls" style="margin-top:8px;">
+          <canvas id="base-profile-canvas" class="editor-canvas" width="290" height="125"></canvas>
+          <div id="base-point-info" class="canvas-caption">Kéo các điểm để uốn dáng đế đèn mềm mại</div>
+          <div class="slider-group">
+            <label class="slider-row">
+              <span>Chiều cao đế</span>
+              <strong id="val-baseHeight">30 mm</strong>
+              <input id="ctrl-baseHeight" type="range" min="20" max="60" step="1" value="30" />
+            </label>
+            <label class="slider-row">
+              <span>Độ rộng viền đế</span>
+              <strong id="val-baseRim">8 mm</strong>
+              <input id="ctrl-baseRim" type="range" min="3" max="25" step="1" value="8" />
+            </label>
+          </div>
+        </div>
+
+        <div id="base-tripod-controls" hidden style="margin-top:8px;">
+          <div class="canvas-caption" style="margin-bottom:8px;line-height:1.45;">
+            Đế 3 chân Nordic (Stativ) tách sẵn <strong>4 phần phẳng</strong> (1 Đế tròn ngàm 3 chấu + 3 Chân thuôn có kẹp dây) nằm ngang chuẩn bàn in <strong>Bambu Lab A1</strong>.
+          </div>
+          <div class="slider-group">
+            <label class="slider-row">
+              <span>Chiều cao đế 3 chân</span>
+              <strong id="val-tripodHeight">105 mm</strong>
+              <input id="ctrl-tripodHeight" type="range" min="65" max="150" step="1" value="105" />
+            </label>
+            <label class="slider-row">
+              <span>Độ choãi chân (Góc)</span>
+              <strong id="val-tripodAngle">16°</strong>
+              <input id="ctrl-tripodAngle" type="range" min="10" max="25" step="1" value="16" />
+            </label>
+            <label class="slider-row">
+              <span>Độ dày chân đế</span>
+              <strong id="val-tripodLegW">22 mm</strong>
+              <input id="ctrl-tripodLegW" type="range" min="16" max="26" step="1" value="22" />
+            </label>
+          </div>
+        </div>
+
+        <div class="slider-group" style="margin-top:8px;">
           <label class="slider-row">
             <span>Lỗ đui E27 (xuyên tâm)</span>
             <strong id="val-ledDiameter">Ø 40 mm</strong>
@@ -325,10 +355,17 @@
           </thead>
           <tbody id="specs-tbody"></tbody>
         </table>
+        <div id="price-estimate-card" class="price-estimate-card">
+          <div class="price-estimate-top">
+            <span class="price-estimate-label">Giá đèn dự toán (2.600đ/g PETG)</span>
+            <strong id="price-estimate-total" class="price-estimate-total">0 đ</strong>
+          </div>
+          <div id="price-estimate-sub" class="price-estimate-sub"></div>
+        </div>
       </div>
     </aside>
   </main>
 
-  <script src="night-lamp.js"></script>
+  <script src="night-lamp.js?v=20261219c"></script>
 </body>
 </html>

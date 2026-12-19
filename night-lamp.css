@@ -18,6 +18,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -641,6 +645,41 @@ body {
   color: var(--text);
   border-top: 1.5px solid #c7bfb2;
   border-bottom: none;
+}
+
+.price-estimate-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(232, 106, 23, 0.28);
+}
+
+.price-estimate-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.price-estimate-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.price-estimate-total {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.price-estimate-sub {
+  margin-top: 5px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 /* Responsive mobile / tablet */
