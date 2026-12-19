@@ -357,12 +357,16 @@
       linksWrap.innerHTML = cfg.featuredLinks
         .map((link) => {
           const safeHref = sanitizeUrl(link.url) || "#";
+          const isInternal = safeHref.startsWith("./") || safeHref.startsWith("/");
+          const targetAttr = isInternal ? "" : ` target="_blank" rel="noopener noreferrer"`;
           const iconSvg =
-            link.icon === "bank"
+            link.icon === "lamp"
+              ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>`
+              : link.icon === "bank"
               ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M2 18h20M12 3 2 8h20z"/></svg>`
               : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/></svg>`;
           return `
-            <a class="bordered-card link-btn" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">
+            <a class="bordered-card link-btn" href="${escapeHtml(safeHref)}"${targetAttr}>
               <span class="link-btn-icon">${iconSvg}</span>
               <span class="link-btn-text">
                 <span class="link-btn-title">${escapeHtml(link.title)}</span>

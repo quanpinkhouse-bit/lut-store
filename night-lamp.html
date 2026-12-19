@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self';"
+  />
+  <title>3D Night Lamp Studio — Quan.NG</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Audiowide&family=Space+Mono:wght@400;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="night-lamp.css" />
+</head>
+<body>
+  <!-- Top Header -->
+  <header class="studio-header">
+    <div class="header-left">
+      <a href="./index.html" class="back-link">‹ Quay lại LUT Store</a>
+      <div class="studio-brand">
+        <span class="brand-icon" aria-hidden="true">🪔</span>
+        <span class="brand-title">3D Night Lamp Studio</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button id="btn-randomize" class="hdr-btn" type="button">🎲 Ngẫu nhiên</button>
+      <a href="./index.html" class="hdr-btn hdr-btn-accent">🪙 Quyên góp</a>
+    </div>
+  </header>
+
+  <!-- 3-Column Studio Workspace -->
+  <main class="studio-layout">
+    <!-- Left Panel: Design Controls -->
+    <aside class="panel panel-left">
+      <div class="panel-section">
+        <h2 class="panel-title">Mẫu thiết kế nhanh (Presets)</h2>
+        <div id="preset-grid" class="chip-grid">
+          <button class="chip active" data-preset="pleated" type="button">Xếp ly</button>
+          <button class="chip" data-preset="moon" type="button">Trăng tròn</button>
+          <button class="chip" data-preset="ripple" type="button">Sóng gợn</button>
+          <button class="chip" data-preset="hex" type="button">Lục giác xoắn</button>
+          <button class="chip" data-preset="lantern" type="button">Đèn lồng</button>
+          <button class="chip" data-preset="spiral" type="button">Xoắn ốc</button>
+          <button class="chip" data-preset="lattice" type="button">Mạng lưới</button>
+          <button class="chip" data-preset="bell" type="button">Chuông 8 cạnh</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-row-between">
+          <h2 class="panel-title">Biên dạng chụp đèn</h2>
+          <div class="mini-btn-group">
+            <button id="btn-add-pt" class="mini-btn" type="button">+ Điểm</button>
+            <button id="btn-del-pt" class="mini-btn" type="button">− Xóa</button>
+            <button id="btn-reset-pt" class="mini-btn" type="button">Đặt lại</button>
+          </div>
+        </div>
+        <canvas id="profile-canvas" class="editor-canvas" width="290" height="190"></canvas>
+        <div id="profile-point-info" class="canvas-caption">Kéo các điểm tròn để uốn dáng chụp đèn</div>
+
+        <div class="chip-grid chip-grid-3" style="margin-top:8px;">
+          <button class="chip" data-shape="lampshade" type="button">Chụp đèn</button>
+          <button class="chip" data-shape="cylinder" type="button">Hình trụ</button>
+          <button class="chip" data-shape="barrel" type="button">Thùng rượu</button>
+          <button class="chip" data-shape="globe" type="button">Hình cầu</button>
+          <button class="chip" data-shape="hourglass" type="button">Đồng hồ cát</button>
+          <button class="chip" data-shape="tulip" type="button">Hoa tulip</button>
+        </div>
+
+        <div class="slider-group">
+          <label class="slider-row">
+            <span>Chiều cao chụp</span>
+            <strong id="val-shadeHeight">150 mm</strong>
+            <input id="ctrl-shadeHeight" type="range" min="60" max="220" step="1" value="150" />
+          </label>
+          <label class="slider-row">
+            <span>Bán kính đáy (cổ đế)</span>
+            <strong id="val-bottomRadius">36.0 mm</strong>
+            <input id="ctrl-bottomRadius" type="range" min="18" max="70" step="0.5" value="36" />
+          </label>
+          <label class="slider-row">
+            <span>Độ dày thành</span>
+            <strong id="val-wallThickness">1.2 mm</strong>
+            <input id="ctrl-wallThickness" type="range" min="0.6" max="3.0" step="0.1" value="1.2" />
+          </label>
+          <label class="slider-row">
+            <span>Số cạnh</span>
+            <strong id="val-sides">64 (mượt)</strong>
+            <input id="ctrl-sides" type="range" min="3" max="64" step="1" value="64" />
+          </label>
+          <label class="slider-row">
+            <span>Độ xoắn (Twist)</span>
+            <strong id="val-twist">0°</strong>
+            <input id="ctrl-twist" type="range" min="-180" max="180" step="5" value="0" />
+          </label>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">Họa tiết bề mặt</h2>
+        <div id="pattern-grid" class="chip-grid">
+          <button class="chip active" data-pattern="pleats" type="button">Xếp ly</button>
+          <button class="chip" data-pattern="smooth" type="button">Trơn</button>
+          <button class="chip" data-pattern="ribs" type="button">Gân dọc</button>
+          <button class="chip" data-pattern="scallop" type="button">Vỏ sò</button>
+          <button class="chip" data-pattern="waves" type="button">Sóng</button>
+          <button class="chip" data-pattern="spiral" type="button">Xoắn ốc</button>
+          <button class="chip" data-pattern="lattice" type="button">Lưới</button>
+          <button class="chip" data-pattern="rings" type="button">Vòng ngang</button>
+        </div>
+
+        <div class="slider-group">
+          <label class="slider-row">
+            <span>Số lặp vòng quanh</span>
+            <strong id="val-patternCount">36</strong>
+            <input id="ctrl-patternCount" type="range" min="4" max="72" step="1" value="36" />
+          </label>
+          <label class="slider-row">
+            <span>Độ sâu họa tiết</span>
+            <strong id="val-patternDepth">4.2 mm</strong>
+            <input id="ctrl-patternDepth" type="range" min="0" max="10" step="0.2" value="4.2" />
+          </label>
+          <label class="slider-row">
+            <span>Số lặp chiều cao</span>
+            <strong id="val-patternVCount">4</strong>
+            <input id="ctrl-patternVCount" type="range" min="1" max="12" step="1" value="4" />
+          </label>
+        </div>
+
+        <div class="sub-label">Mặt cắt ngang (nhìn từ trên)</div>
+        <canvas id="section-canvas" class="editor-canvas" width="290" height="110"></canvas>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-row-between">
+          <h2 class="panel-title" style="margin:0;">Đế đèn (Base)</h2>
+          <div class="mini-btn-group">
+            <button id="btn-base-add-pt" class="mini-btn" type="button">+ Điểm</button>
+            <button id="btn-base-del-pt" class="mini-btn" type="button">− Xóa</button>
+            <button id="btn-base-reset-pt" class="mini-btn" type="button">Đặt lại</button>
+          </div>
+        </div>
+        <canvas id="base-profile-canvas" class="editor-canvas" width="290" height="125"></canvas>
+        <div id="base-point-info" class="canvas-caption">Kéo các điểm để uốn dáng đế đèn mềm mại</div>
+
+        <div id="base-style-grid" class="chip-grid" style="margin-top:8px;">
+          <button class="chip" data-basestyle="straight" type="button">Thẳng</button>
+          <button class="chip" data-basestyle="flared" type="button">Chân loe</button>
+          <button class="chip active" data-basestyle="soft" type="button">Mềm mại</button>
+          <button class="chip" data-basestyle="stepped" type="button">Bậc thang</button>
+        </div>
+        <div class="slider-group">
+          <label class="slider-row">
+            <span>Chiều cao đế</span>
+            <strong id="val-baseHeight">30 mm</strong>
+            <input id="ctrl-baseHeight" type="range" min="20" max="60" step="1" value="30" />
+          </label>
+          <label class="slider-row">
+            <span>Độ rộng viền đế</span>
+            <strong id="val-baseRim">8 mm</strong>
+            <input id="ctrl-baseRim" type="range" min="3" max="25" step="1" value="8" />
+          </label>
+          <label class="slider-row">
+            <span>Lỗ đui E27 (xuyên tâm)</span>
+            <strong id="val-ledDiameter">Ø 40 mm</strong>
+            <input id="ctrl-ledDiameter" type="range" min="28" max="60" step="1" value="40" />
+          </label>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-row-between">
+          <h2 class="panel-title" style="margin:0;">Nắp trên (Top cap)</h2>
+          <label class="switch-label">
+            <input id="ctrl-capOn" type="checkbox" />
+            <span>Dùng nắp</span>
+          </label>
+        </div>
+        <div id="cap-controls" hidden style="margin-top:10px;">
+          <div id="cap-style-grid" class="chip-grid chip-grid-2">
+            <button class="chip active" data-capstyle="flat" type="button">Phẳng (Flat)</button>
+            <button class="chip" data-capstyle="dome" type="button">Vòm (Dome)</button>
+          </div>
+          <div class="slider-group">
+            <label class="slider-row">
+              <span>Lỗ thoát sáng</span>
+              <strong id="val-capVent">Ø 14 mm</strong>
+              <input id="ctrl-capVent" type="range" min="0" max="40" step="1" value="14" />
+            </label>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Panel: 3D WebGL Viewport -->
+    <section id="stage-wrap" class="stage-region day">
+      <div class="view-mode-bar" role="tablist">
+        <button class="view-tab active" data-view="assembled" type="button">Lắp ráp</button>
+        <button class="view-tab" data-view="exploded" type="button">Tách rời</button>
+        <button class="view-tab" data-view="shade" type="button">Chụp đèn</button>
+        <button class="view-tab" data-view="base" type="button">Đế đèn</button>
+        <button id="view-tab-cap" class="view-tab" data-view="cap" type="button" disabled>Nắp</button>
+      </div>
+
+      <div class="stage-meta-bar">
+        <span id="assembled-size-readout">Kích thước: 112 × 112 × 180 mm</span>
+        <span class="stage-hint">Kéo để xoay · Cuộn để thu phóng</span>
+      </div>
+
+      <canvas id="viewport-3d"></canvas>
+
+      <!-- Floating Light Preview Dock -->
+      <div class="light-dock">
+        <div class="light-dock-top">
+          <label class="switch-label">
+            <input id="ctrl-lightOn" type="checkbox" checked />
+            <span>Bật đèn</span>
+          </label>
+          <div class="env-toggle">
+            <button class="env-btn active" data-env="day" type="button">Ngày</button>
+            <button class="env-btn" data-env="night" type="button">Đêm</button>
+          </div>
+        </div>
+        <label class="dock-slider">
+          <span>Độ sáng</span>
+          <input id="ctrl-brightness" type="range" min="10" max="100" step="1" value="78" />
+          <strong id="val-brightness">78%</strong>
+        </label>
+        <label class="dock-slider">
+          <span>Nhiệt màu</span>
+          <input id="ctrl-kelvin" type="range" min="1800" max="6500" step="100" value="2700" />
+          <strong id="val-kelvin">2700 K</strong>
+        </label>
+      </div>
+    </section>
+
+    <!-- Right Panel: Colors, Export, Print Checks, Specs -->
+    <aside class="panel panel-right">
+      <div class="panel-section">
+        <h2 class="panel-title">Màu sợi nhựa (Filament)</h2>
+        <div class="color-part-block">
+          <div class="color-part-head">
+            <span>Chụp đèn (Shade)</span>
+            <input id="color-shade" type="color" value="#f4f2ec" />
+          </div>
+          <div class="swatch-row" data-target="shade"></div>
+        </div>
+        <div class="color-part-block">
+          <div class="color-part-head">
+            <span>Đế đèn (Base)</span>
+            <input id="color-base" type="color" value="#232325" />
+          </div>
+          <div class="swatch-row" data-target="base"></div>
+        </div>
+        <div class="color-part-block" id="color-cap-block" hidden>
+          <div class="color-part-head">
+            <span>Nắp trên (Cap)</span>
+            <input id="color-cap" type="color" value="#232325" />
+          </div>
+          <div class="swatch-row" data-target="cap"></div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">Xuất file in Bambu Lab A1 (PETG)</h2>
+        <p class="panel-desc">
+          Lưới mịn độ phân giải cao, khe hở <strong>0.35 mm</strong> chuẩn nhựa <strong>PETG</strong>, xoay sẵn trục Z và xếp gọn trên bàn in <strong>Bambu Lab A1 (256 × 256 mm)</strong>.
+        </p>
+        <div class="export-stack">
+          <button id="btn-export-3mf" class="export-btn export-primary" type="button">
+            ⬇ Tải file 3MF Đa Màu (Bambu Studio)
+          </button>
+          <button id="btn-export-shade" class="export-btn" type="button">
+            ⬇ Tải STL Chụp đèn (Shade · Siêu mịn)
+          </button>
+          <div class="export-row">
+            <button id="btn-export-base" class="export-btn" type="button">⬇ STL Đế đèn</button>
+            <button id="btn-export-cap" class="export-btn" type="button" disabled>⬇ STL Nắp</button>
+          </div>
+          <button id="btn-export-all" class="export-btn" type="button">
+            ⬇ Tải STL Tổng thể (Lắp ráp)
+          </button>
+          <a id="btn-order-quote" class="quote-btn" href="https://zalo.me/0379003810" target="_blank" rel="noopener noreferrer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              <line x1="8" y1="9" x2="16" y2="9"/>
+              <line x1="8" y1="13" x2="13" y2="13"/>
+            </svg>
+            <span>Liên hệ đặt in - báo giá (Zalo)</span>
+          </a>
+        </div>
+        <p class="export-footnote">
+          File <strong>.3MF</strong> tự động tách sẵn từng chi tiết kèm màu nhựa trên bàn in 256 mm cho Bambu Studio / OrcaSlicer. Bấm nút trên để mở <strong>Zalo 0379003810</strong> nhận báo giá in PETG.
+        </p>
+        <p id="export-status-msg" class="export-status-msg" hidden></p>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">Kiểm tra in Bambu Lab A1 (PETG)</h2>
+        <ul id="print-checks-list" class="checks-list"></ul>
+        <div class="petg-guide-box">
+          <strong>Gợi ý Slicer Bambu Studio (PETG):</strong><br/>
+          • Đầu phun: <code>0.4 mm</code> · Layer: <code>0.16–0.20 mm</code><br/>
+          • Nhiệt độ: <code>245°C</code> · Bàn Textured PEI: <code>75°C</code><br/>
+          • Quạt làm mát: <code>30–45%</code> · Wall: <code>Arachne</code>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">Thông số kỹ thuật (PETG)</h2>
+        <table class="specs-table">
+          <thead>
+            <tr>
+              <th>Phần</th>
+              <th>Thể tích</th>
+              <th>PETG</th>
+              <th>Tam giác</th>
+            </tr>
+          </thead>
+          <tbody id="specs-tbody"></tbody>
+        </table>
+      </div>
+    </aside>
+  </main>
+
+  <script src="night-lamp.js"></script>
+</body>
+</html>

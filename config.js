@@ -19,6 +19,12 @@ window.STORE_CONFIG = {
   // Nút nổi bật phía trên danh sách sản phẩm
   featuredLinks: [
     {
+      title: "🪔 3D Night Lamp Studio (Add-on)",
+      subtitle: "Tự thiết kế đèn ngủ 3D & xuất file in .STL miễn phí",
+      url: "./night-lamp.html",
+      icon: "lamp",
+    },
+    {
       title: "Instagram (@quan.psd)",
       subtitle: "Follow & inbox hỗ trợ đổi Xu / nhận LUT",
       url: "https://www.instagram.com/quan.psd/",
