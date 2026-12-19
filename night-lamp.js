@@ -647,10 +647,21 @@
     return mesh;
   }
 
-  function buildLatheSolid(profile2D, segU = 180) {
+  function buildLatheSolid(profile2D, segU = 180, cordSlot = null) {
     const pos = [];
     const nrm = [];
     const n = profile2D.length;
+
+    const evalCordZ = (r, a, z) => {
+      if (!cordSlot || z > cordSlot.maxCutZ) return z;
+      const cosD = Math.cos(a - cordSlot.angle);
+      if (cosD <= 0) return z;
+      const d = Math.abs(r * Math.sin(a - cordSlot.angle));
+      const halfW = cordSlot.width * 0.5;
+      if (d >= halfW) return z;
+      const roofZ = cordSlot.wallH + Math.min(2.6, halfW - d);
+      return Math.max(z, roofZ);
+    };
 
     // Precompute 2D profile segment normals & smooth corner normals when angle < 35°
     const segNorm2D = [];
@@ -689,10 +700,16 @@
         const c0 = Math.cos(a0), s0 = Math.sin(a0);
         const c1 = Math.cos(a1), s1 = Math.sin(a1);
 
-        const p00 = [r0 * c0, r0 * s0, z0];
-        const p01 = [r0 * c1, r0 * s1, z0];
-        const p11 = [r1 * c1, r1 * s1, z1];
-        const p10 = [r1 * c0, r1 * s0, z1];
+        const z00 = evalCordZ(r0, a0, z0);
+        const z01 = evalCordZ(r0, a1, z0);
+        const z11 = evalCordZ(r1, a1, z1);
+        const z10 = evalCordZ(r1, a0, z1);
+        const cutHere = z00 !== z0 || z01 !== z0 || z11 !== z1 || z10 !== z1;
+
+        const p00 = [r0 * c0, r0 * s0, z00];
+        const p01 = [r0 * c1, r0 * s1, z01];
+        const p11 = [r1 * c1, r1 * s1, z11];
+        const p10 = [r1 * c0, r1 * s0, z10];
 
         const n00 = [n2_0[0] * c0, n2_0[0] * s0, n2_0[1]];
         const n01 = [n2_0[0] * c1, n2_0[0] * s1, n2_0[1]];
@@ -704,7 +721,11 @@
         } else if (r1 < 1e-4 && r0 > 1e-4) {
           pushTri(pos, nrm, p00, p01, p10);
         } else if (r0 > 1e-4 && r1 > 1e-4) {
-          pushQuad(pos, nrm, p00, p01, p11, p10, n00, n01, n11, n10);
+          if (cutHere) {
+            pushQuad(pos, nrm, p00, p01, p11, p10);
+          } else {
+            pushQuad(pos, nrm, p00, p01, p11, p10, n00, n01, n11, n10);
+          }
         }
       }
     }
@@ -781,7 +802,9 @@
     prof.push([collarOuterR, H + collarH]);
     prof.push([e27BoreR, H + collarH]);
 
-    const baseLathe = buildLatheSolid(prof, 180);
+    // Radial bottom power cord channel for 2×0.5mm² wire (6.2mm wide × 4.2–6.8mm 45° self-supporting roof, at θ=180° back)
+    const cordSlot = { width: 6.2, wallH: 4.2, angle: Math.PI, maxCutZ: 7.5 };
+    const baseLathe = buildLatheSolid(prof, 240, cordSlot);
     const pos = Array.from(baseLathe.positions);
     const nrm = Array.from(baseLathe.normals);
 
@@ -863,21 +886,22 @@
     const axX = (rTop - rBot) / legLen;
     const axZ = zTop / legLen;
 
-    // Right-handed orthonormal basis (eT, eN, eAxis) with det = +1
+    // Right-handed orthonormal basis (eT, eN, eAxis) with cross(eT, eN) = +eAxis (det = +1 -> guaranteed positive outward volume!)
     let eT, eAxis, eN;
     if (flatForPrint) {
-      // Lay leg on its flat side on the Bambu A1 Textured PEI plate:
-      // length along +Y, radial thickness + dovetail along X, width along Z (100% flat on z=0, zero supports!)
+      // Lay leg on its flat side on Bambu Lab A1 Textured PEI plate:
+      // length along +Y, radial thickness + dovetail along X, width along +Z (100% flat on z=0, zero supports!)
+      eT = [0, 0, 1];
       eN = [1, 0, 0];
       eAxis = [0, 1, 0];
-      eT = [0, 0, -1];
     } else {
       eT = [-sinA, cosA, 0];
       eAxis = [axX * cosA, axX * sinA, axZ];
+      // eN = cross(eAxis, eT) -> points radially inward, giving det([eT, eN, eAxis]) = +1!
       eN = [
-        eT[1] * eAxis[2] - eT[2] * eAxis[1],
-        eT[2] * eAxis[0] - eT[0] * eAxis[2],
-        eT[0] * eAxis[1] - eT[1] * eAxis[0],
+        eAxis[1] * eT[2] - eAxis[2] * eT[1],
+        eAxis[2] * eT[0] - eAxis[0] * eT[2],
+        eAxis[0] * eT[1] - eAxis[1] * eT[0],
       ];
     }
 
@@ -906,20 +930,25 @@
       const ring = [];
       for (let iu = 0; iu < segU; iu++) {
         const th = (iu / segU) * Math.PI * 2;
-        // Flat bed-contacting side when flatForPrint so 100% of leg touches z=0 on Bambu A1 PEI plate
         let ut = (W * 0.5) * superSign(Math.cos(th), 0.36);
         let un = (T * 0.5) * superSign(Math.sin(th), 0.36);
 
         if (flatForPrint) {
-          // Shift so the side facing -Z (ut > 0 since eT = [0,0,-1]) aligns flush on a common flat plane
-          ut += (wTop - W) * 0.5;
+          // Align bottom side (-Z) of tapered leg flush onto one common flat bed plane
+          ut -= (wTop - W) * 0.5;
         }
 
-        // Integrated cable routing clip rib on inner face (-eN) of Leg 2 (Chan_2_Lo_Day)
-        if (hasCableGuide && s >= 0.16 && s <= 0.32 && Math.sin(th) < -0.55) {
-          const lobe = Math.sin(((s - 0.16) / 0.16) * Math.PI);
-          const arch = Math.cos(((th - 1.5 * Math.PI) / 0.9) * Math.PI * 0.5);
-          if (arch > 0) un -= 2.2 * lobe * arch;
+        // Integrated cable routing clip rib on inner face (+eN when assembled, -eN when flat) of Leg 2
+        if (hasCableGuide && s >= 0.16 && s <= 0.32) {
+          if (flatForPrint && Math.sin(th) < -0.55) {
+            const lobe = Math.sin(((s - 0.16) / 0.16) * Math.PI);
+            const arch = Math.cos(((th - 1.5 * Math.PI) / 0.9) * Math.PI * 0.5);
+            if (arch > 0) un -= 2.2 * lobe * arch;
+          } else if (!flatForPrint && Math.sin(th) > 0.55) {
+            const lobe = Math.sin(((s - 0.16) / 0.16) * Math.PI);
+            const arch = Math.cos(((th - 0.5 * Math.PI) / 0.9) * Math.PI * 0.5);
+            if (arch > 0) un += 2.2 * lobe * arch;
+          }
         }
 
         let px = cx + ut * eT[0] + un * eN[0];
@@ -933,16 +962,17 @@
       rings.push(ring);
     }
 
-    // Shift flat print mesh so its bottom rests cleanly on z = 0
-    let flatZShift = 0;
+    // Shift flat print mesh so its bottom rests cleanly on z = 0 with a wide flat bed-contact face (no floating warning!)
     if (flatForPrint) {
       let minZ = Infinity;
       for (const ring of rings) {
         for (const p of ring) if (p[2] < minZ) minZ = p[2];
       }
-      flatZShift = -minZ;
       for (const ring of rings) {
-        for (const p of ring) p[2] += flatZShift;
+        for (const p of ring) {
+          p[2] -= minZ;
+          if (p[2] < 1.0) p[2] = 0; // crisp wide flat contact strip on Bambu Lab A1 Textured PEI plate!
+        }
       }
     }
 
@@ -1078,7 +1108,9 @@
       [collarOuterR, hubH + collarH],
       [e27BoreR, hubH + collarH],
     ];
-    const hubLathe = buildLatheSolid(prof, 180);
+    // Radial bottom power cord channel for 2×0.5mm² wire (at θ=180°, cleanly centered between Leg 2 & Leg 3!)
+    const cordSlot = { width: 6.2, wallH: 4.2, angle: Math.PI, maxCutZ: 7.5 };
+    const hubLathe = buildLatheSolid(prof, 240, cordSlot);
     const pos = Array.from(hubLathe.positions);
     const nrm = Array.from(hubLathe.normals);
 
@@ -1433,34 +1465,30 @@
 
     if (state.baseStyle === "tripod" && meshes.tripodParts) {
       const tp = meshes.tripodParts;
-      const hubW = tp.printHub.bounds.maxX - tp.printHub.bounds.minX;
       const legW = tp.printLegs[0].bounds.maxX - tp.printLegs[0].bounds.minX;
-      const legSpacing = legW + 8;
+      const legSpacing = legW + 10;
 
-      // Plate 1 layout (256 × 256 mm Bambu Lab A1): Shade left, Tripod Hub top-right, 3 Flat Legs bottom-right
-      const shadeX = Math.max(shadeW * 0.5 + 8, 72);
-      const hubX = Math.min(256 - hubW * 0.5 - 8, shadeX + shadeW * 0.5 + hubW * 0.5 + 12);
-      const hubY = 186;
-
+      // Separate Plates in Bambu Studio (spaced 300mm apart so each group sits cleanly on its own 256mm A1 plate):
+      // Plate 1 (X=128): Shade_PETG (+ optional Cap_PETG)
+      // Plate 2 (X=428): De_Tron_Base (Hub)
+      // Plate 3 (X=728): 3 Flat Legs (Chan_1, Chan_2, Chan_3)
       objects.push(meshTo3mfObjectXml(2, "Shade_PETG", meshes.shade, 0));
-      items.push(`<item objectid="2" transform="1 0 0 0 1 0 0 0 1 ${shadeX.toFixed(2)} 128.00 0"/>`);
+      items.push(`<item objectid="2" transform="1 0 0 0 1 0 0 0 1 128.00 128.00 0"/>`);
 
-      objects.push(meshTo3mfObjectXml(3, "De_Tron_Base", tp.printHub, 1));
-      items.push(`<item objectid="3" transform="1 0 0 0 1 0 0 0 1 ${hubX.toFixed(2)} ${hubY.toFixed(2)} 0"/>`);
+      objects.push(meshTo3mfObjectXml(3, "De_Tron_Base_Plate2", tp.printHub, 1));
+      items.push(`<item objectid="3" transform="1 0 0 0 1 0 0 0 1 428.00 128.00 0"/>`);
 
-      const legNames = ["Chan_1_QNG_Light", "Chan_2_Lo_Day", "Chan_3"];
-      const legStartX = hubX - legSpacing;
-      const legY = 66;
+      const legNames = ["Chan_1_QNG_Plate3", "Chan_2_Lo_Day_Plate3", "Chan_3_Plate3"];
       for (let i = 0; i < 3; i++) {
         const oid = 4 + i;
-        const lx = Math.max(legW * 0.5 + 6, Math.min(256 - legW * 0.5 - 6, legStartX + i * legSpacing));
+        const lx = 728 + (i - 1) * legSpacing;
         objects.push(meshTo3mfObjectXml(oid, legNames[i], tp.printLegs[i], 1));
-        items.push(`<item objectid="${oid}" transform="1 0 0 0 1 0 0 0 1 ${lx.toFixed(2)} ${legY.toFixed(2)} 0"/>`);
+        items.push(`<item objectid="${oid}" transform="1 0 0 0 1 0 0 0 1 ${lx.toFixed(2)} 128.00 0"/>`);
       }
 
       if (meshes.cap) {
         objects.push(meshTo3mfObjectXml(7, "Cap_PETG", meshes.cap, 2));
-        items.push(`<item objectid="7" transform="1 0 0 0 1 0 0 0 1 ${shadeX.toFixed(2)} 34.00 0"/>`);
+        items.push(`<item objectid="7" transform="1 0 0 0 1 0 0 0 1 128.00 32.00 0"/>`);
       }
     } else {
       const baseW = meshes.base.bounds.maxX - meshes.base.bounds.minX;
@@ -2112,6 +2140,10 @@
       ok: true,
       text: `Ngàm khóa xoay 3 chấu (chia đều 120°) chuẩn PETG (khe hở ${PETG_CLEARANCE.toFixed(2)} mm) + vát 45° in không cần support.`,
     });
+    checks.push({
+      ok: true,
+      text: `Rãnh đi dây điện 2×0.5mm² dưới đáy đế (rộng 6.2 mm × cao 4.2–6.8 mm, nóc vát 45° in không cần support).`,
+    });
     if (state.baseStyle === "tripod") {
       checks.push({
         ok: true,
@@ -2250,6 +2282,8 @@
     $("#base-round-controls").hidden = isTripod;
     $("#base-curve-btns").hidden = isTripod;
     $("#base-tripod-controls").hidden = !isTripod;
+    if ($("#export-row-tripod")) $("#export-row-tripod").hidden = !isTripod;
+    if ($("#btn-export-base")) $("#btn-export-base").hidden = isTripod;
 
     $("#ctrl-ledDiameter").value = state.ledDiameter;
     $("#val-ledDiameter").textContent = `Ø ${state.ledDiameter} mm`;
@@ -2668,38 +2702,62 @@
       exportBinarySTL([{ mesh: meshes.shade, offsetZ: 0 }], "quanng-lamp-shade.stl");
     });
     $("#btn-export-base").addEventListener("click", () => {
-      if (state.baseStyle === "tripod" && meshes.tripodParts) {
-        const tp = meshes.tripodParts;
-        const hubR = (tp.printHub.bounds.maxX - tp.printHub.bounds.minX) * 0.5;
-        const legW = tp.printLegs[0].bounds.maxX - tp.printLegs[0].bounds.minX;
-        const gap = legW + 8;
-        const parts = [
-          { mesh: tp.printHub, offsetX: 0, offsetY: 0, offsetZ: 0 },
-          { mesh: tp.printLegs[0], offsetX: hubR + 12 + legW * 0.5, offsetY: 0, offsetZ: 0 },
-          { mesh: tp.printLegs[1], offsetX: hubR + 12 + legW * 0.5 + gap, offsetY: 0, offsetZ: 0 },
-          { mesh: tp.printLegs[2], offsetX: hubR + 12 + legW * 0.5 + gap * 2, offsetY: 0, offsetZ: 0 },
-        ];
-        exportBinarySTL(parts, "quanng-tripod-base-4parts-a1.stl");
-      } else {
-        exportBinarySTL([{ mesh: meshes.base, offsetZ: 0 }], "quanng-lamp-base.stl");
-      }
+      exportBinarySTL([{ mesh: meshes.base, offsetZ: 0 }], "quanng-lamp-base.stl");
+    });
+    $("#btn-export-tripod-hub").addEventListener("click", () => {
+      if (!meshes.tripodParts) return;
+      exportBinarySTL([{ mesh: meshes.tripodParts.printHub, offsetZ: 0 }], "quanng-tripod-hub-plate1.stl");
+    });
+    $("#btn-export-tripod-legs").addEventListener("click", () => {
+      if (!meshes.tripodParts) return;
+      const tp = meshes.tripodParts;
+      const legW = tp.printLegs[0].bounds.maxX - tp.printLegs[0].bounds.minX;
+      const gap = legW + 10;
+      const parts = [
+        { mesh: tp.printLegs[0], offsetX: -gap, offsetY: 0, offsetZ: 0 },
+        { mesh: tp.printLegs[1], offsetX: 0, offsetY: 0, offsetZ: 0 },
+        { mesh: tp.printLegs[2], offsetX: gap, offsetY: 0, offsetZ: 0 },
+      ];
+      exportBinarySTL(parts, "quanng-tripod-3legs-plate2.stl");
     });
     $("#btn-export-cap").addEventListener("click", () => {
       if (!meshes.cap) return;
       exportBinarySTL([{ mesh: meshes.cap, offsetZ: 0 }], "quanng-lamp-cap.stl");
     });
     $("#btn-export-all").addEventListener("click", () => {
-      const baseH = getEffectiveBaseHeight();
-      const parts = [];
+      const queue = [{ parts: [{ mesh: meshes.shade, offsetZ: 0 }], name: "quanng-lamp-shade.stl" }];
       if (state.baseStyle === "tripod" && meshes.tripodParts) {
-        parts.push({ mesh: meshes.tripodParts.hub, offsetZ: meshes.tripodParts.hubBottomZ });
-        for (const lg of meshes.tripodParts.legs) parts.push({ mesh: lg, offsetZ: 0 });
+        const tp = meshes.tripodParts;
+        const legW = tp.printLegs[0].bounds.maxX - tp.printLegs[0].bounds.minX;
+        const gap = legW + 10;
+        queue.push({ parts: [{ mesh: tp.printHub, offsetZ: 0 }], name: "quanng-tripod-hub-plate1.stl" });
+        queue.push({
+          parts: [
+            { mesh: tp.printLegs[0], offsetX: -gap, offsetY: 0, offsetZ: 0 },
+            { mesh: tp.printLegs[1], offsetX: 0, offsetY: 0, offsetZ: 0 },
+            { mesh: tp.printLegs[2], offsetX: gap, offsetY: 0, offsetZ: 0 },
+          ],
+          name: "quanng-tripod-3legs-plate2.stl",
+        });
       } else {
-        parts.push({ mesh: meshes.base, offsetZ: 0 });
+        queue.push({ parts: [{ mesh: meshes.base, offsetZ: 0 }], name: "quanng-lamp-base.stl" });
       }
-      parts.push({ mesh: meshes.shade, offsetZ: baseH });
-      if (meshes.cap) parts.push({ mesh: meshes.cap, offsetZ: baseH + state.shadeHeight });
-      exportBinarySTL(parts, "quanng-lamp-assembled.stl");
+      if (meshes.cap) {
+        queue.push({ parts: [{ mesh: meshes.cap, offsetZ: 0 }], name: "quanng-lamp-cap.stl" });
+      }
+
+      queue.forEach((job, idx) => {
+        setTimeout(() => {
+          exportBinarySTL(job.parts, job.name);
+          if (idx === queue.length - 1) {
+            const statusEl = $("#export-status-msg");
+            if (statusEl) {
+              statusEl.textContent = `Đã tải ${queue.length} file STL tách rời: ${queue.map((q) => q.name).join(", ")}.`;
+              statusEl.hidden = false;
+            }
+          }
+        }, idx * 280);
+      });
     });
   }
 

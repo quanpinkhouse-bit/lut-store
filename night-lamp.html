@@ -15,7 +15,7 @@
     href="https://fonts.googleapis.com/css2?family=Audiowide&family=Space+Mono:wght@400;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="night-lamp.css?v=20261219d" />
+  <link rel="stylesheet" href="night-lamp.css?v=20261219g" />
 </head>
 <body>
   <!-- Top Header -->
@@ -309,12 +309,16 @@
           <button id="btn-export-shade" class="export-btn" type="button">
             ⬇ Tải STL Chụp đèn (Shade · Siêu mịn)
           </button>
-          <div class="export-row">
+          <div id="export-row-round" class="export-row">
             <button id="btn-export-base" class="export-btn" type="button">⬇ STL Đế đèn</button>
             <button id="btn-export-cap" class="export-btn" type="button" disabled>⬇ STL Nắp</button>
           </div>
+          <div id="export-row-tripod" class="export-row" hidden>
+            <button id="btn-export-tripod-hub" class="export-btn" type="button">⬇ STL Đế tròn (Plate 1)</button>
+            <button id="btn-export-tripod-legs" class="export-btn" type="button">⬇ STL 3 Chân (Plate 2)</button>
+          </div>
           <button id="btn-export-all" class="export-btn" type="button">
-            ⬇ Tải STL Tổng thể (Lắp ráp)
+            ⬇ Tải trọn bộ STL (Chụp + Đế tách rời)
           </button>
           <a id="btn-order-quote" class="quote-btn" href="https://zalo.me/0379003810" target="_blank" rel="noopener noreferrer">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -366,6 +370,6 @@
     </aside>
   </main>
 
-  <script src="night-lamp.js?v=20261219d"></script>
+  <script src="night-lamp.js?v=20261219g"></script>
 </body>
 </html>
