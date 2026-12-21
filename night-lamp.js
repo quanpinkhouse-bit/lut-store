@@ -868,112 +868,126 @@
     pushQuad(pos, nrm, bI0, bI1, bO1, bO0); // Bottom (-z)
   }
 
+  function appendCartesianPrism(pos, nrm, angleRad, z0, z1, rIn, rOut, tIn0, tIn1, tOut0, tOut1) {
+    const c = Math.cos(angleRad), s = Math.sin(angleRad);
+    const pt = (r, t, z) => [r * c - t * s, r * s + t * c, z];
+    const bI0 = pt(rIn, tIn0, z0);
+    const bI1 = pt(rIn, tIn1, z0);
+    const bO1 = pt(rOut, tOut1, z0);
+    const bO0 = pt(rOut, tOut0, z0);
+    const tI0 = pt(rIn, tIn0, z1);
+    const tI1 = pt(rIn, tIn1, z1);
+    const tO1 = pt(rOut, tOut1, z1);
+    const tO0 = pt(rOut, tOut0, z1);
+
+    pushQuad(pos, nrm, bO0, bO1, tO1, tO0); // Outer (+r)
+    pushQuad(pos, nrm, bI1, bI0, tI0, tI1); // Inner (-r)
+    pushQuad(pos, nrm, bO1, bI1, tI1, tO1); // +t face
+    pushQuad(pos, nrm, bI0, bO0, tO0, tI0); // -t face
+    pushQuad(pos, nrm, tI0, tO0, tO1, tI1); // Top (+z)
+    pushQuad(pos, nrm, bI0, bI1, bO1, bO0); // Bottom (-z)
+  }
+
   function buildTripodLegMesh(opts) {
     const {
       hubR, hubBottomZ, hubH, splayRad, wTop, tTop, wBot, tBot,
-      angleRad, hasCableGuide, flatForPrint, dovetailInHalf, dovetailMouthHalf,
+      angleRad, flatForPrint, dovetailInHalf, dovetailMouthHalf,
     } = opts;
 
-    // Leg connects cleanly into the open dovetail pocket on the Hub perimeter (r = hubR .. hubR + 5.2)
+    // Seamless Nordic Leg + Vertical Collar Head + Exact Congruent Cartesian Dovetail Rail
+    const pocketBackR = hubR - 0.2;
     const pocketOuterR = hubR + 5.2;
-    const rTop = pocketOuterR + tTop * 0.35;
-    const zTop = hubBottomZ + hubH - 1.2;
-    const rBot = rTop + zTop * Math.tan(splayRad);
-    const legLen = Math.hypot(rBot - rTop, zTop);
+    const rHeadCenter = pocketOuterR + tTop * 0.46; // inner face of vertical head sits flush against Hub cheeks (zero gap!)
+    const zKnee = hubBottomZ;
+    const zTop = hubBottomZ + hubH;
+    const rBot = rHeadCenter + zKnee * Math.tan(splayRad);
 
     const cosA = Math.cos(angleRad);
     const sinA = Math.sin(angleRad);
-    const axX = (rTop - rBot) / legLen;
-    const axZ = zTop / legLen;
+    const segU = 28;
 
-    // Right-handed orthonormal basis (eT, eN, eAxis) with cross(eT, eN) = +eAxis (det = +1 -> guaranteed positive outward volume!)
-    let eT, eAxis, eN;
-    if (flatForPrint) {
-      // Lay leg on its flat side on Bambu Lab A1 Textured PEI plate:
-      // length along +Y, radial thickness + dovetail along X, width along +Z (100% flat on z=0, zero supports!)
-      eT = [0, 0, 1];
-      eN = [1, 0, 0];
-      eAxis = [0, 1, 0];
-    } else {
-      eT = [-sinA, cosA, 0];
-      eAxis = [axX * cosA, axX * sinA, axZ];
-      // eN = cross(eAxis, eT) -> points radially inward, giving det([eT, eN, eAxis]) = +1!
-      eN = [
-        eAxis[1] * eT[2] - eAxis[2] * eT[1],
-        eAxis[2] * eT[0] - eAxis[0] * eT[2],
-        eAxis[0] * eT[1] - eAxis[1] * eT[0],
-      ];
+    // Centerline spine in (r, z): splayed shaft -> smooth Bezier bend right below zKnee -> full vertical head [zKnee..zTop]
+    const spine = [];
+    const shaftSteps = 14;
+    const bendSpan = Math.min(16, zKnee * 0.28);
+    const zPre = zKnee - bendSpan;
+    const rPre = rBot + (rHeadCenter - rBot) * (zPre / zKnee);
+    for (let i = 0; i <= shaftSteps; i++) {
+      const f = i / shaftSteps;
+      const z = f * zPre;
+      const r = rBot + (rHeadCenter - rBot) * (z / zKnee);
+      const s = z / zTop;
+      spine.push({ r, z, W: wBot + (wTop - wBot) * s, T: tBot + (tTop - tBot) * s, isFoot: i === 0 });
+    }
+    // Smooth Bezier bend finishing right at z = zKnee + 1.2 so the entire collar head [zKnee..zTop] is vertical & flush!
+    const zPost = zKnee + 1.2;
+    const bendSteps = 6;
+    for (let i = 1; i <= bendSteps; i++) {
+      const u = i / bendSteps;
+      const om = 1 - u;
+      const r = om * om * rPre + 2 * om * u * rHeadCenter + u * u * rHeadCenter;
+      const z = om * om * zPre + 2 * om * u * (zKnee - 2.0) + u * u * zPost;
+      const s = Math.min(1, z / zTop);
+      spine.push({ r, z, W: wBot + (wTop - wBot) * s, T: tBot + (tTop - tBot) * s, isFoot: false });
+    }
+    const headSteps = 4;
+    for (let i = 1; i <= headSteps; i++) {
+      const u = i / headSteps;
+      const z = zPost + u * (zTop - zPost);
+      spine.push({ r: rHeadCenter, z, W: wTop, T: tTop, isFoot: false, isTop: i === headSteps });
     }
 
-    const segU = 28;
-    const segV = 18;
-    const rings = [];
-    const superSign = (v, exp) => (v < 0 ? -Math.pow(-v, exp) : Math.pow(v, exp));
+    const rMid = (rBot + rHeadCenter) * 0.5;
+    const zMid = zTop * 0.5;
+    const flatBedZ = wTop * 0.5;
 
-    for (let iv = 0; iv <= segV; iv++) {
-      const s = iv / segV;
-      const W = wBot + (wTop - wBot) * s;
-      const T = tBot + (tTop - tBot) * s;
-
-      let cx, cy, cz;
+    const mapRTZ = (r, t, z, clampBed = true) => {
       if (flatForPrint) {
-        cx = 0;
-        cy = (s - 0.5) * legLen;
-        cz = 0;
-      } else {
-        const r = rBot + (rTop - rBot) * s;
-        cx = r * cosA;
-        cy = r * sinA;
-        cz = zTop * s;
+        let zp = flatBedZ - t;
+        if (clampBed && zp < 1.0) zp = 0;
+        return [r - rMid, z - zMid, zp];
       }
+      return [r * cosA - t * sinA, r * sinA + t * cosA, z];
+    };
+
+    const superSign = (v, exp) => (v < 0 ? -Math.pow(-v, exp) : Math.pow(v, exp));
+    const rings = [];
+
+    for (let iv = 0; iv < spine.length; iv++) {
+      const cur = spine[iv];
+      const prev = spine[Math.max(0, iv - 1)];
+      const next = spine[Math.min(spine.length - 1, iv + 1)];
+      let dr = next.r - prev.r;
+      let dz = next.z - prev.z;
+      const len = Math.hypot(dr, dz) || 1;
+      dr /= len; dz /= len;
+      const nr = dz;
+      const nz = -dr;
 
       const ring = [];
       for (let iu = 0; iu < segU; iu++) {
         const th = (iu / segU) * Math.PI * 2;
-        let ut = (W * 0.5) * superSign(Math.cos(th), 0.36);
-        let un = (T * 0.5) * superSign(Math.sin(th), 0.36);
+        const uOut = (cur.T * 0.5) * superSign(Math.cos(th), 0.36);
+        let uT = (cur.W * 0.5) * superSign(Math.sin(th), 0.36);
 
         if (flatForPrint) {
-          // Align bottom side (-Z) of tapered leg flush onto one common flat bed plane
-          ut -= (wTop - W) * 0.5;
+          uT += (wTop - cur.W) * 0.5;
         }
 
-        // Integrated cable routing clip rib on inner face (+eN when assembled, -eN when flat) of Leg 2
-        if (hasCableGuide && s >= 0.16 && s <= 0.32) {
-          if (flatForPrint && Math.sin(th) < -0.55) {
-            const lobe = Math.sin(((s - 0.16) / 0.16) * Math.PI);
-            const arch = Math.cos(((th - 1.5 * Math.PI) / 0.9) * Math.PI * 0.5);
-            if (arch > 0) un -= 2.2 * lobe * arch;
-          } else if (!flatForPrint && Math.sin(th) > 0.55) {
-            const lobe = Math.sin(((s - 0.16) / 0.16) * Math.PI);
-            const arch = Math.cos(((th - 0.5 * Math.PI) / 0.9) * Math.PI * 0.5);
-            if (arch > 0) un += 2.2 * lobe * arch;
-          }
+        let pr = cur.r + uOut * nr;
+        let pz = cur.z + uOut * nz;
+
+        if (cur.isFoot) {
+          pr = rBot + uOut / Math.max(0.4, Math.cos(splayRad));
+          pz = 0;
+        } else if (cur.isTop) {
+          pr = rHeadCenter + uOut;
+          pz = zTop;
         }
 
-        let px = cx + ut * eT[0] + un * eN[0];
-        let py = cy + ut * eT[1] + un * eN[1];
-        let pz = cz + ut * eT[2] + un * eN[2];
-
-        // Keep floor foot 100% flat at z = 0 in assembled mode
-        if (!flatForPrint && iv === 0) pz = 0;
-        ring.push([px, py, pz]);
+        ring.push(mapRTZ(pr, uT, pz, true));
       }
       rings.push(ring);
-    }
-
-    // Shift flat print mesh so its bottom rests cleanly on z = 0 with a wide flat bed-contact face (no floating warning!)
-    if (flatForPrint) {
-      let minZ = Infinity;
-      for (const ring of rings) {
-        for (const p of ring) if (p[2] < minZ) minZ = p[2];
-      }
-      for (const ring of rings) {
-        for (const p of ring) {
-          p[2] -= minZ;
-          if (p[2] < 1.0) p[2] = 0; // crisp wide flat contact strip on Bambu Lab A1 Textured PEI plate!
-        }
-      }
     }
 
     const totalRings = rings.length - 1;
@@ -992,7 +1006,6 @@
       }
     }
 
-    // Bottom cap
     const botCenter = [0, 0, 0];
     for (const p of rings[0]) {
       botCenter[0] += p[0]; botCenter[1] += p[1]; botCenter[2] += p[2];
@@ -1003,7 +1016,6 @@
       pushTri(pos, nrm, botCenter, rings[0][next], rings[0][iu]);
     }
 
-    // Top cap
     const topRing = rings[totalRings];
     const topCenter = [0, 0, 0];
     for (const p of topRing) {
@@ -1015,60 +1027,29 @@
       pushTri(pos, nrm, topCenter, topRing[iu], topRing[next]);
     }
 
-    // Mating Trapezoidal Dovetail Tenon Rail (slides straight into Hub's open dovetail pocket with 0.35mm PETG clearance)
+    // Exact Congruent Cartesian Dovetail Tenon Rail (100% parallel to Hub's Cartesian dovetail cheeks, zero daylight gap!)
     const tenonInHalf = Math.max(4, dovetailInHalf - PETG_CLEARANCE);
     const tenonMouthHalf = Math.max(3, dovetailMouthHalf - PETG_CLEARANCE);
-    const tenonDepth = 5.4;
-    const tenonLen = hubH - 2.0;
+    const rIn = pocketBackR + PETG_CLEARANCE;
+    const rOut = rHeadCenter + 2.0; // embedded deep inside vertical collar head
+    const dz0 = zKnee; // flush with bottom of Hub!
+    const dz1 = zTop - 1.5; // flush under Hub's top stop cap!
 
-    if (flatForPrint) {
-      // On Bambu A1 print plate: dovetail tenon protrudes along -X from top of leg, resting 100% flat on z = 0 (zero supports!)
-      const y1 = 0.5 * legLen - 0.5;
-      const y0 = y1 - tenonLen;
-      const xOuter = -tTop * 0.42; // overlaps slightly into leg body for watertight union
-      const xInner = xOuter - tenonDepth;
-      const z0 = 0;
-      const z1 = Math.min(wTop, tenonInHalf * 2);
-      const zM0 = Math.max(0, (z1 - tenonMouthHalf * 2) * 0.5);
-      const zM1 = z1 - zM0;
+    const bI0 = mapRTZ(rIn, -tenonInHalf, dz0, true);
+    const bI1 = mapRTZ(rIn, +tenonInHalf, dz0, true);
+    const bO1 = mapRTZ(rOut, +tenonMouthHalf, dz0, true);
+    const bO0 = mapRTZ(rOut, -tenonMouthHalf, dz0, true);
+    const tI0 = mapRTZ(rIn, -tenonInHalf, dz1, true);
+    const tI1 = mapRTZ(rIn, +tenonInHalf, dz1, true);
+    const tO1 = mapRTZ(rOut, +tenonMouthHalf, dz1, true);
+    const tO0 = mapRTZ(rOut, -tenonMouthHalf, dz1, true);
 
-      // Watertight trapezoidal prism along Y, flat on z = 0
-      const p000 = [xInner, y0, z0];
-      const p010 = [xInner, y1, z0];
-      const p011 = [xInner, y1, z1];
-      const p001 = [xInner, y0, z1];
-      const p100 = [xOuter, y0, zM0];
-      const p110 = [xOuter, y1, zM0];
-      const p111 = [xOuter, y1, zM1];
-      const p101 = [xOuter, y0, zM1];
-
-      pushQuad(pos, nrm, p010, p000, p001, p011); // Inner tip (-X)
-      pushQuad(pos, nrm, p100, p110, p111, p101); // Root (+X)
-      pushQuad(pos, nrm, p000, p100, p101, p001); // Bottom end (-Y)
-      pushQuad(pos, nrm, p110, p010, p011, p111); // Top end (+Y)
-      pushQuad(pos, nrm, p001, p101, p111, p011); // Top (+Z)
-      pushQuad(pos, nrm, p010, p110, p100, p000); // Bottom (-Z, flush on z=0)
-    } else {
-      // Assembled pose: vertical trapezoidal dovetail rail sitting cleanly inside Hub's open dovetail pocket
-      const rIn = hubR + 0.35;
-      const rOut = pocketOuterR + 2.2; // overlaps cleanly into upper leg shoulder
-      const z0 = hubBottomZ + 0.6;
-      const z1 = hubBottomZ + hubH - 1.2;
-      const aInHalf = tenonInHalf / rIn;
-      const aOutHalf = tenonMouthHalf / rOut;
-      appendDovetailCheek(
-        pos,
-        nrm,
-        rIn,
-        rOut,
-        z0,
-        z1,
-        angleRad - aInHalf,
-        angleRad + aInHalf,
-        angleRad - aOutHalf,
-        angleRad + aOutHalf
-      );
-    }
+    pushQuad(pos, nrm, bO0, bO1, tO1, tO0);
+    pushQuad(pos, nrm, bI1, bI0, tI0, tI1);
+    pushQuad(pos, nrm, bO1, bI1, tI1, tO1);
+    pushQuad(pos, nrm, bI0, bO0, tO0, tI0);
+    pushQuad(pos, nrm, tI0, tO0, tO1, tI1);
+    pushQuad(pos, nrm, bI0, bI1, bO1, bO0);
 
     return finalizeMesh(pos, nrm);
   }
@@ -1085,13 +1066,13 @@
     const e27BoreR = Math.min(maxBoreR, (state.ledDiameter + 1.0) / 2);
     const hubR = Math.max(neckR + 11, 48);
 
-    // 1. Central Nordic Hub (De_Tron_Base) — hollowed 45° self-supporting underside to save ~55% PETG & print support-free on A1!
+    // 1. Central Nordic Hub (De_Tron_Base) — hollowed 45° self-supporting underside + 2×0.5mm² bottom cord channel
     const innerTubeOutR = Math.min(collarOuterR, e27BoreR + 3.4);
     const outerWallInR = Math.max(innerTubeOutR + 4.0, hubR - 3.8);
     const midCavityR = (innerTubeOutR + outerWallInR) * 0.5;
     const halfSpan = (outerWallInR - innerTubeOutR) * 0.5;
     const archPeakZ = Math.min(hubH - 3.6, 17.8);
-    const archBaseZ = Math.max(1.2, archPeakZ - halfSpan); // exact <= 45° self-supporting PETG cone!
+    const archBaseZ = Math.max(1.2, archPeakZ - halfSpan);
 
     const prof = [
       [e27BoreR, 0],
@@ -1100,7 +1081,7 @@
       [midCavityR, archPeakZ],
       [outerWallInR, archBaseZ],
       [outerWallInR, 0],
-      [hubR - 0.8, 0], // anti-elephant-foot chamfer on A1 PEI plate
+      [hubR - 0.8, 0],
       [hubR, 0.8],
       [hubR, hubH - 1.2],
       [hubR - 1.2, hubH],
@@ -1108,7 +1089,6 @@
       [collarOuterR, hubH + collarH],
       [e27BoreR, hubH + collarH],
     ];
-    // Radial bottom power cord channel for 2×0.5mm² wire (at θ=180°, cleanly centered between Leg 2 & Leg 3!)
     const cordSlot = { width: 6.2, wallH: 4.2, angle: Math.PI, maxCutZ: 7.5 };
     const hubLathe = buildLatheSolid(prof, 240, cordSlot);
     const pos = Array.from(hubLathe.positions);
@@ -1124,40 +1104,31 @@
       appendBayonetLug(pos, nrm, collarOuterR - 0.4, lugOuterR, hubH, hubH + collarH, aCenter + lugArc / 2 - stopArc, aCenter + lugArc / 2, "none", 4);
     }
 
-    // 3 REAL Open Dovetail Pockets evenly spaced at 0°, 120°, 240° — flush down to z = 0 (ZERO overhang, 100% support-free!)
+    // 3 REAL Congruent Cartesian Dovetail Pockets with Solid Backplate & Top Stop Cap (0°, 120°, 240° — ZERO daylight gap!)
+    const pocketRootR = hubR - 2.6; // embedded deep inside round Hub wall to fill cylinder curvature 100% solid!
+    const pocketBackR = hubR - 0.2;
     const pocketOutR = hubR + 5.2;
-    const dovetailInHalf = Math.min(9.5, state.tripodLegW * 0.42);
-    const dovetailMouthHalf = dovetailInHalf - 2.0; // 2mm radial dovetail undercut locks leg mechanically!
+    const dovetailInHalf = Math.min(10.2, state.tripodLegW * 0.45);
+    const dovetailMouthHalf = dovetailInHalf - 1.8;
     const cheekThick = 4.2;
-
-    const aSlotInHalf = dovetailInHalf / hubR;
-    const aSlotOutHalf = dovetailMouthHalf / pocketOutR;
-    const aCheekInOuter = (dovetailInHalf + cheekThick) / hubR;
-    const aCheekOutOuter = (dovetailMouthHalf + cheekThick) / pocketOutR;
+    const outerCheekIn = dovetailInHalf + cheekThick;
+    const outerCheekOut = dovetailMouthHalf + cheekThick;
 
     for (let k = 0; k < 3; k++) {
       const aLeg = (k * 2 * Math.PI) / 3;
-      // Left dovetail cheek (flush on z = 0 .. hubH - 1.2)
-      appendDovetailCheek(
-        pos, nrm,
-        hubR - 1.2, pocketOutR,
-        0, hubH - 1.2,
-        aLeg - aCheekInOuter, aLeg - aSlotInHalf,
-        aLeg - aCheekOutOuter, aLeg - aSlotOutHalf
-      );
-      // Right dovetail cheek (flush on z = 0 .. hubH - 1.2)
-      appendDovetailCheek(
-        pos, nrm,
-        hubR - 1.2, pocketOutR,
-        0, hubH - 1.2,
-        aLeg + aSlotInHalf, aLeg + aCheekInOuter,
-        aLeg + aSlotOutHalf, aLeg + aCheekOutOuter
-      );
+      // Solid curved-to-flat backplate filling any crescent gap between round Hub cylinder & flat dovetail back (z = 0..hubH)
+      appendCartesianPrism(pos, nrm, aLeg, 0, hubH, pocketRootR, pocketBackR, -outerCheekIn, outerCheekIn, -outerCheekIn, outerCheekIn);
+      // Left dovetail cheek (exact Cartesian parallel walls, z = 0..hubH)
+      appendCartesianPrism(pos, nrm, aLeg, 0, hubH, pocketBackR - 0.2, pocketOutR, -outerCheekIn, -dovetailInHalf, -outerCheekOut, -dovetailMouthHalf);
+      // Right dovetail cheek (exact Cartesian parallel walls, z = 0..hubH)
+      appendCartesianPrism(pos, nrm, aLeg, 0, hubH, pocketBackR - 0.2, pocketOutR, dovetailInHalf, outerCheekIn, dovetailMouthHalf, outerCheekOut);
+      // Top stop ceiling across pocket (z = hubH - 1.4..hubH) so leg slides up from bottom & locks flush!
+      appendCartesianPrism(pos, nrm, aLeg, hubH - 1.4, hubH, pocketBackR - 0.2, pocketOutR, -dovetailInHalf - 0.2, dovetailInHalf + 0.2, -dovetailMouthHalf - 0.2, dovetailMouthHalf + 0.2);
     }
 
     const printHub = finalizeMesh(pos, nrm);
 
-    // 2. Build 3 Tapered Nordic Legs (assembled upright + 100% flat-on-plate Bambu A1 versions)
+    // 2. Build 3 Seamless Tapered Nordic Legs (assembled upright + 100% flat-on-plate Bambu A1 versions)
     const splayRad = (state.tripodAngle * Math.PI) / 180;
     const wTop = state.tripodLegW;
     const tTop = wTop * 0.82;
@@ -1178,7 +1149,6 @@
         wBot,
         tBot,
         angleRad: legAngles[k],
-        hasCableGuide: k === 1, // Chan_2_Lo_Day
         dovetailInHalf,
         dovetailMouthHalf,
       };
