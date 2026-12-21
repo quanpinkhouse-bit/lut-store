@@ -919,8 +919,8 @@
       const s = z / zTop;
       spine.push({ r, z, W: wBot + (wTop - wBot) * s, T: tBot + (tTop - tBot) * s, isFoot: i === 0 });
     }
-    // Smooth Bezier bend finishing right at z = zKnee + 1.2 so the entire collar head [zKnee..zTop] is vertical & flush!
-    const zPost = zKnee + 1.2;
+    // Smooth Bezier bend finishing right at z = zKnee + 1.0 so the entire 10mm collar head [zKnee..zTop] is vertical & flush!
+    const zPost = zKnee + 1.0;
     const bendSteps = 6;
     for (let i = 1; i <= bendSteps; i++) {
       const u = i / bendSteps;
@@ -930,7 +930,7 @@
       const s = Math.min(1, z / zTop);
       spine.push({ r, z, W: wBot + (wTop - wBot) * s, T: tBot + (tTop - tBot) * s, isFoot: false });
     }
-    const headSteps = 4;
+    const headSteps = 3;
     for (let i = 1; i <= headSteps; i++) {
       const u = i / headSteps;
       const z = zPost + u * (zTop - zPost);
@@ -1055,7 +1055,7 @@
   }
 
   function buildTripodBase() {
-    const hubH = 22;
+    const hubH = 10;
     const totalH = state.tripodHeight;
     const hubBottomZ = Math.max(35, totalH - hubH);
     const neckR = state.bottomRadius;
@@ -1066,30 +1066,18 @@
     const e27BoreR = Math.min(maxBoreR, (state.ledDiameter + 1.0) / 2);
     const hubR = Math.max(neckR + 11, 48);
 
-    // 1. Central Nordic Hub (De_Tron_Base) — hollowed 45° self-supporting underside + 2×0.5mm² bottom cord channel
-    const innerTubeOutR = Math.min(collarOuterR, e27BoreR + 3.4);
-    const outerWallInR = Math.max(innerTubeOutR + 4.0, hubR - 3.8);
-    const midCavityR = (innerTubeOutR + outerWallInR) * 0.5;
-    const halfSpan = (outerWallInR - innerTubeOutR) * 0.5;
-    const archPeakZ = Math.min(hubH - 3.6, 17.8);
-    const archBaseZ = Math.max(1.2, archPeakZ - halfSpan);
-
+    // 1. Central Nordic Hub (De_Tron_Base) — sleek 10mm thick disk + 2×0.5mm² bottom cord channel (support-free on A1!)
     const prof = [
       [e27BoreR, 0],
-      [innerTubeOutR, 0],
-      [innerTubeOutR, archBaseZ],
-      [midCavityR, archPeakZ],
-      [outerWallInR, archBaseZ],
-      [outerWallInR, 0],
       [hubR - 0.8, 0],
       [hubR, 0.8],
-      [hubR, hubH - 1.2],
-      [hubR - 1.2, hubH],
+      [hubR, hubH - 0.8],
+      [hubR - 0.8, hubH],
       [collarOuterR, hubH],
       [collarOuterR, hubH + collarH],
       [e27BoreR, hubH + collarH],
     ];
-    const cordSlot = { width: 6.2, wallH: 4.2, angle: Math.PI, maxCutZ: 7.5 };
+    const cordSlot = { width: 6.2, wallH: 4.2, angle: Math.PI, maxCutZ: 6.6 };
     const hubLathe = buildLatheSolid(prof, 240, cordSlot);
     const pos = Array.from(hubLathe.positions);
     const nrm = Array.from(hubLathe.normals);
