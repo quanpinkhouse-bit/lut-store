@@ -419,8 +419,11 @@
 
   const PETG_DENSITY = 1.27; // g/cm³ chuẩn nhựa PETG
   const PETG_CLEARANCE = 0.35; // mm khe hở lắp ráp chống dính cho PETG trên Bambu Lab A1
+  // Hệ số quy đổi khối lượng thực tế sau khi slice trong Bambu Studio (2 tường + 15% Gyroid infill, hiệu chuẩn thực đo: Chụp 31.3g / Đế 47.7g)
+  const SHADE_BAMBU_FILL = 0.1823;
+  const BASE_BAMBU_FILL = 0.33535;
 
-  function finalizeMesh(rawPositions, rawNormals) {
+  function finalizeMesh(rawPositions, rawNormals, fillFactor = BASE_BAMBU_FILL) {
     const positions = new Float32Array(rawPositions);
     const normals = rawNormals ? new Float32Array(rawNormals) : new Float32Array(positions.length);
     const faceNormals = new Float32Array(positions.length);
@@ -472,7 +475,7 @@
       faceNormals,
       triangles: positions.length / 9,
       volumeCm3,
-      petgGrams: volumeCm3 * PETG_DENSITY,
+      petgGrams: volumeCm3 * PETG_DENSITY * fillFactor,
       bounds: { minX, maxX, minY, maxY, minZ, maxZ },
     };
   }
@@ -642,7 +645,7 @@
       );
     }
 
-    const mesh = finalizeMesh(pos, nrm);
+    const mesh = finalizeMesh(pos, nrm, SHADE_BAMBU_FILL);
     mesh.maxOverhangDeg = Math.round(maxOverhangDeg);
     return mesh;
   }
@@ -894,10 +897,10 @@
       angleRad, flatForPrint, dovetailInHalf, dovetailMouthHalf,
     } = opts;
 
-    // Seamless Nordic Leg + Vertical Collar Head + Exact Congruent Cartesian Dovetail Rail
+    // Seamless Nordic Leg + Vertical Collar Head + Exact Congruent Cartesian Dovetail Rail (minimal 3mm joint!)
     const pocketBackR = hubR - 0.2;
-    const pocketOuterR = hubR + 5.2;
-    const rHeadCenter = pocketOuterR + tTop * 0.46; // inner face of vertical head sits flush against Hub cheeks (zero gap!)
+    const pocketOuterR = hubR + 3.2;
+    const rHeadCenter = pocketOuterR + tTop * 0.45; // inner face of vertical head sits flush against Hub cheeks (zero gap!)
     const zKnee = hubBottomZ;
     const zTop = hubBottomZ + hubH;
     const rBot = rHeadCenter + zKnee * Math.tan(splayRad);
@@ -1064,19 +1067,21 @@
     const collarH = 8.4;
     const maxBoreR = Math.max(10, collarOuterR - 2.8);
     const e27BoreR = Math.min(maxBoreR, (state.ledDiameter + 1.0) / 2);
-    const hubR = Math.max(neckR + 11, 48);
+    // Flush minimalist Hub radius: matches Shade bottom outer radius edge-to-edge!
+    const hubR = Math.max(e27BoreR + 6.5, neckR + 0.4);
 
-    // 1. Central Nordic Hub (De_Tron_Base) — sleek 10mm thick disk + 2×0.5mm² bottom cord channel (support-free on A1!)
+    // 1. Minimalist 10mm Hub (De_Tron_Base) — 100% FLAT bottom on z = 0 for maximum Bambu Lab A1 PEI bed adhesion + 2×0.5mm² cord channel
     const prof = [
       [e27BoreR, 0],
-      [hubR - 0.8, 0],
-      [hubR, 0.8],
-      [hubR, hubH - 0.8],
-      [hubR - 0.8, hubH],
+      [hubR - 0.6, 0],
+      [hubR, 0.6],
+      [hubR, hubH - 0.6],
+      [hubR - 0.6, hubH],
       [collarOuterR, hubH],
       [collarOuterR, hubH + collarH],
       [e27BoreR, hubH + collarH],
     ];
+
     const cordSlot = { width: 6.2, wallH: 4.2, angle: Math.PI, maxCutZ: 6.6 };
     const hubLathe = buildLatheSolid(prof, 240, cordSlot);
     const pos = Array.from(hubLathe.positions);
@@ -1092,13 +1097,13 @@
       appendBayonetLug(pos, nrm, collarOuterR - 0.4, lugOuterR, hubH, hubH + collarH, aCenter + lugArc / 2 - stopArc, aCenter + lugArc / 2, "none", 4);
     }
 
-    // 3 REAL Congruent Cartesian Dovetail Pockets with Solid Backplate & Top Stop Cap (0°, 120°, 240° — ZERO daylight gap!)
-    const pocketRootR = hubR - 2.6; // embedded deep inside round Hub wall to fill cylinder curvature 100% solid!
+    // 3 Minimalist 3mm Cartesian Dovetail Pockets with Solid Backplate & Top Stop Cap (0°, 120°, 240°)
+    const pocketRootR = hubR - 2.4;
     const pocketBackR = hubR - 0.2;
-    const pocketOutR = hubR + 5.2;
-    const dovetailInHalf = Math.min(10.2, state.tripodLegW * 0.45);
-    const dovetailMouthHalf = dovetailInHalf - 1.8;
-    const cheekThick = 4.2;
+    const pocketOutR = hubR + 3.2; // slim 3.2mm minimalist mounting joint!
+    const dovetailInHalf = Math.min(8.8, state.tripodLegW * 0.42);
+    const dovetailMouthHalf = dovetailInHalf - 1.4;
+    const cheekThick = 3.0; // exact 3mm slim dovetail cheek wall!
     const outerCheekIn = dovetailInHalf + cheekThick;
     const outerCheekOut = dovetailMouthHalf + cheekThick;
 
@@ -2143,7 +2148,7 @@
           <tr>
             <td>${r.label}</td>
             <td>${r.mesh.volumeCm3.toFixed(1)} cm³</td>
-            <td>${Math.round(r.mesh.petgGrams)} g</td>
+            <td>${r.mesh.petgGrams.toFixed(1)} g</td>
             <td>${r.mesh.triangles.toLocaleString("en-US")}</td>
           </tr>
         `;
@@ -2155,23 +2160,23 @@
       `<tr class="total-row">
         <td>Tổng</td>
         <td>${totVol.toFixed(1)} cm³</td>
-        <td>${Math.round(totPetg)} g</td>
+        <td>${totPetg.toFixed(1)} g</td>
         <td>${totTri.toLocaleString("en-US")}</td>
       </tr>`;
 
-    // Live estimated print price based on PETG grams (2,600 VND / g)
+    // Live estimated print price based on Bambu Studio calibrated PETG grams (2,600 VND / g)
     const PETG_PRICE_PER_GRAM = 2600;
-    const totalGramsRounded = Math.round(totPetg);
-    const totalVnd = totalGramsRounded * PETG_PRICE_PER_GRAM;
+    const totalGramsDisp = Number(totPetg.toFixed(1));
+    const totalVnd = Math.round(totalGramsDisp * PETG_PRICE_PER_GRAM);
     const fmtVnd = (n) => `${n.toLocaleString("vi-VN")} đ`;
     const priceTotalEl = $("#price-estimate-total");
     const priceSubEl = $("#price-estimate-sub");
     if (priceTotalEl) priceTotalEl.textContent = fmtVnd(totalVnd);
     if (priceSubEl) {
       const partBreak = rows
-        .map((r) => `${r.label}: ${fmtVnd(Math.round(r.mesh.petgGrams) * PETG_PRICE_PER_GRAM)}`)
+        .map((r) => `${r.label}: ${fmtVnd(Math.round(Number(r.mesh.petgGrams.toFixed(1)) * PETG_PRICE_PER_GRAM))}`)
         .join(" · ");
-      priceSubEl.textContent = `${totalGramsRounded} g × 2.600đ/g (${partBreak})`;
+      priceSubEl.textContent = `${totalGramsDisp.toFixed(1)} g × 2.600đ/g (${partBreak})`;
     }
 
     // Store live lamp specs on the Zalo quote button for 1-click copy when opening zalo.me/0379003810
@@ -2189,7 +2194,7 @@
         `- Đế đèn: ${baseDesc}`,
         `- Nắp trên: ${state.capOn ? state.capStyle : "Không dùng"}`,
         `- Màu nhựa PETG: Chụp ${state.colors.shade}, Đế ${state.colors.base}${state.capOn ? `, Nắp ${state.colors.cap}` : ""}`,
-        `- Ước tính PETG: ~${totalGramsRounded} g (${totVol.toFixed(1)} cm³)`,
+        `- Ước tính PETG: ~${totalGramsDisp.toFixed(1)} g (${totVol.toFixed(1)} cm³)`,
         `- Giá đèn dự toán (2.600đ/g): ${fmtVnd(totalVnd)}`,
       ].join("\n");
     }
