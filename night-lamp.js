@@ -897,10 +897,10 @@
       angleRad, flatForPrint, dovetailInHalf, dovetailMouthHalf,
     } = opts;
 
-    // Seamless Nordic Leg + Vertical Collar Head + Exact Congruent Cartesian Dovetail Rail (minimal 3mm joint!)
+    // Seamless Nordic Leg + Vertical Collar Head + Exact 2-Stage Congruent Cartesian Dovetail Rail (guaranteed real-world PETG fit!)
     const pocketBackR = hubR - 0.2;
     const pocketOuterR = hubR + 3.2;
-    const rHeadCenter = pocketOuterR + tTop * 0.45; // inner face of vertical head sits flush against Hub cheeks (zero gap!)
+    const rHeadCenter = pocketOuterR + tTop * 0.50 + 0.30; // inner face of vertical head clears Hub cheeks by 0.30mm (zero rubbing!)
     const zKnee = hubBottomZ;
     const zTop = hubBottomZ + hubH;
     const rBot = rHeadCenter + zKnee * Math.tan(splayRad);
@@ -1030,29 +1030,39 @@
       pushTri(pos, nrm, topCenter, topRing[iu], topRing[next]);
     }
 
-    // Exact Congruent Cartesian Dovetail Tenon Rail (100% parallel to Hub's Cartesian dovetail cheeks, zero daylight gap!)
-    const tenonInHalf = Math.max(4, dovetailInHalf - PETG_CLEARANCE);
-    const tenonMouthHalf = Math.max(3, dovetailMouthHalf - PETG_CLEARANCE);
-    const rIn = pocketBackR + PETG_CLEARANCE;
-    const rOut = rHeadCenter + 2.0; // embedded deep inside vertical collar head
-    const dz0 = zKnee; // flush with bottom of Hub!
-    const dz1 = zTop - 1.5; // flush under Hub's top stop cap!
+    // Exact 2-Stage Congruent Cartesian Dovetail Tenon Rail:
+    // Stage 1 (Dovetail Head): [rIn .. rMouth] matches Hub pocket [pocketBackR .. pocketOuterR] with exact 0.40mm PETG clearance on every face!
+    // Stage 2 (Straight Neck): [rMouth .. rHeadCenter + 2.0] stays strictly at narrow mouth width so it NEVER widens or jams at the pocket mouth!
+    const DOVETAIL_CLEAR = 0.40; // 0.40mm per side for smooth hand-slide PETG fit on Bambu Lab A1
+    const tenonInHalf = Math.max(3.6, dovetailInHalf - DOVETAIL_CLEAR);
+    const tenonMouthHalf = Math.max(2.6, dovetailMouthHalf - DOVETAIL_CLEAR);
+    const rIn = pocketBackR + DOVETAIL_CLEAR;
+    const rMouth = pocketOuterR;
+    const rNeckEnd = rHeadCenter + 2.0; // embedded deep inside vertical collar head
+    const dz0 = zKnee;
+    const dz1 = zTop - 1.85; // 0.45mm vertical clearance under Hub's 1.4mm top stop cap!
 
-    const bI0 = mapRTZ(rIn, -tenonInHalf, dz0, true);
-    const bI1 = mapRTZ(rIn, +tenonInHalf, dz0, true);
-    const bO1 = mapRTZ(rOut, +tenonMouthHalf, dz0, true);
-    const bO0 = mapRTZ(rOut, -tenonMouthHalf, dz0, true);
-    const tI0 = mapRTZ(rIn, -tenonInHalf, dz1, true);
-    const tI1 = mapRTZ(rIn, +tenonInHalf, dz1, true);
-    const tO1 = mapRTZ(rOut, +tenonMouthHalf, dz1, true);
-    const tO0 = mapRTZ(rOut, -tenonMouthHalf, dz1, true);
+    const pushLocalPrism = (ra, rb, ta0, ta1, tb0, tb1) => {
+      const bI0 = mapRTZ(ra, ta0, dz0, true);
+      const bI1 = mapRTZ(ra, ta1, dz0, true);
+      const bO1 = mapRTZ(rb, tb1, dz0, true);
+      const bO0 = mapRTZ(rb, tb0, dz0, true);
+      const tI0 = mapRTZ(ra, ta0, dz1, true);
+      const tI1 = mapRTZ(ra, ta1, dz1, true);
+      const tO1 = mapRTZ(rb, tb1, dz1, true);
+      const tO0 = mapRTZ(rb, tb0, dz1, true);
+      pushQuad(pos, nrm, bO0, bO1, tO1, tO0);
+      pushQuad(pos, nrm, bI1, bI0, tI0, tI1);
+      pushQuad(pos, nrm, bO1, bI1, tI1, tO1);
+      pushQuad(pos, nrm, bI0, bO0, tO0, tI0);
+      pushQuad(pos, nrm, tI0, tO0, tO1, tI1);
+      pushQuad(pos, nrm, bI0, bI1, bO1, bO0);
+    };
 
-    pushQuad(pos, nrm, bO0, bO1, tO1, tO0);
-    pushQuad(pos, nrm, bI1, bI0, tI0, tI1);
-    pushQuad(pos, nrm, bO1, bI1, tI1, tO1);
-    pushQuad(pos, nrm, bI0, bO0, tO0, tI0);
-    pushQuad(pos, nrm, tI0, tO0, tO1, tI1);
-    pushQuad(pos, nrm, bI0, bI1, bO1, bO0);
+    // Stage 1: Trapezoidal dovetail head strictly inside Hub pocket [rIn .. rMouth]
+    pushLocalPrism(rIn, rMouth, -tenonInHalf, +tenonInHalf, -tenonMouthHalf, +tenonMouthHalf);
+    // Stage 2: Straight narrow neck [rMouth - 0.15 .. rNeckEnd] connecting seamlessly into leg head
+    pushLocalPrism(rMouth - 0.15, rNeckEnd, -tenonMouthHalf, +tenonMouthHalf, -tenonMouthHalf, +tenonMouthHalf);
 
     return finalizeMesh(pos, nrm);
   }

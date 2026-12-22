@@ -20,8 +20,14 @@ window.STORE_CONFIG = {
   featuredLinks: [
     {
       title: "🪔 3D Night Lamp Studio (Add-on)",
-      subtitle: "Tự thiết kế đèn ngủ 3D & xuất file in .STL miễn phí",
+      subtitle: "Tự thiết kế đèn ngủ 3D & xuất file in .3MF/.STL chuẩn Bambu Lab A1",
       url: "./night-lamp.html",
+      icon: "lamp",
+    },
+    {
+      title: "🖼️ Image to 3D Print Studio (Add-on)",
+      subtitle: "Chuyển ảnh, logo, thư pháp thành file in 3D (.3MF/.STL/.DXF) ≤ 250 mm",
+      url: "./image-to-3d.html",
       icon: "lamp",
     },
     {

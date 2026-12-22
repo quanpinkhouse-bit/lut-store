@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self';"
+  />
+  <title>Image to 3D Print Studio — Quan.NG (Bambu Lab A1)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Audiowide&family=Space+Mono:wght@400;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="night-lamp.css?v=20261221f" />
+  <style>
+    .upload-dropzone {
+      border: 1.5px dashed #c8bfb2;
+      border-radius: 10px;
+      background: #ffffff;
+      padding: 14px 10px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .upload-dropzone:hover,
+    .upload-dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .upload-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .upload-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .bed-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(21, 128, 61, 0.12);
+      color: var(--ok);
+      font-weight: 700;
+    }
+    .bed-badge.warn {
+      background: rgba(180, 83, 9, 0.14);
+      color: var(--warn);
+    }
+    .inline-check {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11px;
+      color: var(--text);
+      cursor: pointer;
+      margin-top: 8px;
+    }
+    .inline-check input {
+      accent-color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <!-- Studio Header -->
+  <header class="studio-header">
+    <div class="header-left">
+      <a class="back-link" href="./index.html">← LUT Store</a>
+      <a class="back-link" href="./night-lamp.html">🪔 Đèn ngủ 3D</a>
+      <div class="studio-brand">
+        <span class="studio-logo">🖼️</span>
+        <span>Image to 3D Print</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span id="header-bed-badge" class="bed-badge">Bambu Lab A1 · ≤ 250 mm</span>
+      <a class="action-btn action-accent" href="./index.html#lut-grid">🪙 Quyên góp</a>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Studio Workspace -->
+  <main class="studio-layout">
+    <!-- Left Panel: Upload, Extraction & 250mm Dimensions -->
+    <aside class="panel panel-left">
+      <div class="panel-section">
+        <h2 class="panel-title">1. Tải ảnh / Logo / Thư pháp</h2>
+        <div id="upload-dropzone" class="upload-dropzone" role="button" tabindex="0">
+          <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden />
+          <div class="upload-title">⬆ Chọn ảnh hoặc kéo thả vào đây</div>
+          <div class="upload-sub">PNG, JPG, WebP, SVG · Logo, chữ thư pháp, icon đen trắng hoặc màu</div>
+        </div>
+
+        <div class="sub-label" style="margin-top:10px;">Hoặc thử nhanh mẫu có sẵn</div>
+        <div id="sample-grid" class="chip-grid chip-grid-2">
+          <button class="chip active" data-sample="calligraphy" type="button">Thư pháp "Tâm"</button>
+          <button class="chip" data-sample="quanng" type="button">Logo QNG</button>
+          <button class="chip" data-sample="heart" type="button">Trái tim</button>
+          <button class="chip" data-sample="cat" type="button">Mèo tối giản</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">2. Tách nét 2D (Image-to-CAD)</h2>
+        <div id="mode-grid" class="chip-grid chip-grid-2">
+          <button class="chip active" data-mode="auto" type="button">Tự động (Auto)</button>
+          <button class="chip" data-mode="dark" type="button">Nét tối / nền sáng</button>
+          <button class="chip" data-mode="bright" type="button">Nét sáng / nền tối</button>
+          <button class="chip" data-mode="color" type="button">Mực màu / chữ đỏ</button>
+        </div>
+        <div class="slider-group">
+          <label class="slider-row">
+            <span>Ngưỡng tách nét</span>
+            <strong id="val-threshold">50%</strong>
+            <input id="ctrl-threshold" type="range" min="10" max="90" step="1" value="50" />
+          </label>
+          <label class="slider-row">
+            <span>Làm mượt biên (Smooth)</span>
+            <strong id="val-smooth">1.2</strong>
+            <input id="ctrl-smooth" type="range" min="0" max="2.5" step="0.1" value="1.2" />
+          </label>
+        </div>
+        <div class="sub-label">Xem trước đường biên 2D (Vector Contour)</div>
+        <canvas id="contour-preview" class="editor-canvas" width="290" height="150"></canvas>
+        <div id="contour-caption" class="canvas-caption">Đang tải mẫu...</div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-row-between">
+          <h2 class="panel-title" style="margin:0;">3. Kích thước (Khuôn khổ 250 mm)</h2>
+        </div>
+        <label class="inline-check">
+          <input id="ctrl-lockAspect" type="checkbox" checked />
+          <span>Khóa tỷ lệ ảnh gốc (không bị méo hình)</span>
+        </label>
+        <div class="slider-group">
+          <label class="slider-row">
+            <span>Chiều rộng (X)</span>
+            <strong id="val-widthMm">100 mm</strong>
+            <input id="ctrl-widthMm" type="range" min="15" max="250" step="1" value="100" />
+          </label>
+          <label class="slider-row">
+            <span>Chiều cao (Y)</span>
+            <strong id="val-heightMm">100 mm</strong>
+            <input id="ctrl-heightMm" type="range" min="15" max="250" step="1" value="100" />
+          </label>
+          <label class="slider-row">
+            <span>Độ dày nổi 3D (Z)</span>
+            <strong id="val-extrudeMm">5.0 mm</strong>
+            <input id="ctrl-extrudeMm" type="range" min="1.5" max="40" step="0.5" value="5.0" />
+          </label>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">4. Đế lót & Khớp in Bambu A1</h2>
+        <div id="plate-mode-grid" class="chip-grid chip-grid-2">
+          <button class="chip" data-plate="none" type="button">Không đế (Nét rời)</button>
+          <button class="chip active" data-plate="rect" type="button">Đế bo góc (Bảng/Tag)</button>
+          <button class="chip" data-plate="circle" type="button">Đế tròn (Huy hiệu)</button>
+          <button class="chip" data-plate="bridge" type="button">Cầu nối ẩn 1.2mm</button>
+        </div>
+
+        <div id="plate-sliders" class="slider-group">
+          <label class="slider-row">
+            <span>Độ dày đế lót</span>
+            <strong id="val-plateThick">2.4 mm</strong>
+            <input id="ctrl-plateThick" type="range" min="1.2" max="10" step="0.2" value="2.4" />
+          </label>
+          <label class="slider-row">
+            <span>Viền đệm quanh hình</span>
+            <strong id="val-platePad">6.0 mm</strong>
+            <input id="ctrl-platePad" type="range" min="2" max="20" step="0.5" value="6.0" />
+          </label>
+        </div>
+
+        <label class="inline-check">
+          <input id="ctrl-keychainHole" type="checkbox" />
+          <span>Thêm lỗ móc khóa (Ø 4.5 mm trên đỉnh đế)</span>
+        </label>
+        <label class="inline-check">
+          <input id="ctrl-magnetPocket" type="checkbox" />
+          <span>Thêm hốc nam châm mặt sau (Ø 10.2 × 2.2 mm)</span>
+        </label>
+      </div>
+    </aside>
+
+    <!-- Center Panel: 3D WebGL Viewport with 250x250mm Bambu Lab A1 Bed Grid -->
+    <section id="stage-wrap" class="stage-region day">
+      <div class="view-mode-bar" role="tablist">
+        <button class="view-tab active" data-view="assembled" type="button">Tổng thể</button>
+        <button class="view-tab" data-view="top" type="button">Nhìn thẳng (Trên)</button>
+        <button class="view-tab" data-view="exploded" type="button">Tách lớp màu</button>
+      </div>
+
+      <div class="stage-meta-bar">
+        <span id="assembled-size-readout">Kích thước in: 112 × 112 × 7.4 mm (Bàn A1: 250 × 250 mm)</span>
+        <span class="stage-hint">Kéo để xoay · Cuộn để thu phóng</span>
+      </div>
+
+      <canvas id="viewport-3d"></canvas>
+
+      <div class="light-dock" style="min-width:220px;">
+        <div class="light-dock-top" style="margin-bottom:0;">
+          <label class="switch-label">
+            <input id="ctrl-showBed" type="checkbox" checked />
+            <span>Hiện bàn in 250mm</span>
+          </label>
+          <div class="env-toggle">
+            <button class="env-btn active" data-env="day" type="button">Sáng</button>
+            <button class="env-btn" data-env="night" type="button">Tối</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Panel: Colors, Export, Print Checks, Specs & Price -->
+    <aside class="panel panel-right">
+      <div class="panel-section">
+        <h2 class="panel-title">Màu sợi nhựa (PETG)</h2>
+        <div class="color-part-block">
+          <div class="color-part-head">
+            <span>Họa tiết nổi 3D (Artwork)</span>
+            <input id="color-art" type="color" value="#e86a17" />
+          </div>
+          <div class="swatch-row" data-target="art"></div>
+        </div>
+        <div class="color-part-block">
+          <div class="color-part-head">
+            <span>Đế lót / Cầu nối (Base)</span>
+            <input id="color-base" type="color" value="#232325" />
+          </div>
+          <div class="swatch-row" data-target="base"></div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">Xuất file in Bambu Lab A1</h2>
+        <p class="panel-desc">
+          Quy trình <strong>Image-to-3D CAD</strong>: lưới kín khít (watertight), mặt đáy phẳng <code>Z = 0</code>, không bị ngược chữ và vừa chuẩn bàn in <strong>250 × 250 mm</strong>.
+        </p>
+        <div class="export-stack">
+          <button id="btn-export-3mf" class="export-btn export-primary" type="button">
+            ⬇ Tải file 3MF Đa Màu (Bambu Studio)
+          </button>
+          <button id="btn-export-stl" class="export-btn" type="button">
+            ⬇ Tải file STL Nguyên khối (In ngay)
+          </button>
+          <div class="export-row">
+            <button id="btn-export-stl-split" class="export-btn" type="button">⬇ STL Tách 2 màu</button>
+            <button id="btn-export-dxf" class="export-btn" type="button">⬇ DXF 2D (Fusion)</button>
+          </div>
+          <a id="btn-order-quote" class="quote-btn" href="https://zalo.me/0379003810" target="_blank" rel="noopener noreferrer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              <line x1="8" y1="9" x2="16" y2="9"/>
+              <line x1="8" y1="13" x2="13" y2="13"/>
+            </svg>
+            <span>Liên hệ đặt in - báo giá (Zalo)</span>
+          </a>
+        </div>
+        <p id="export-status-msg" class="export-status-msg" hidden></p>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">Kiểm tra in Bambu Lab A1 (PETG)</h2>
+        <ul id="print-checks-list" class="checks-list"></ul>
+        <div class="petg-guide-box">
+          <strong>Gợi ý Bambu Studio (Image-to-3D):</strong><br/>
+          • Layer: <code>0.16–0.20 mm</code> · Walls: <code>3</code> · Infill: <code>15% Gyroid</code><br/>
+          • Support: <code>Off (0%)</code> · Đổi màu tại lớp chuyển Đế → Hình nổi
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="panel-title">Thông số kỹ thuật (PETG)</h2>
+        <table class="specs-table">
+          <thead>
+            <tr>
+              <th>Phần</th>
+              <th>Thể tích</th>
+              <th>PETG</th>
+              <th>Tam giác</th>
+            </tr>
+          </thead>
+          <tbody id="specs-tbody"></tbody>
+        </table>
+        <div id="price-estimate-card" class="price-estimate-card">
+          <div class="price-estimate-top">
+            <span class="price-estimate-label">Giá in dự toán (2.600đ/g PETG)</span>
+            <strong id="price-estimate-total" class="price-estimate-total">0 đ</strong>
+          </div>
+          <div id="price-estimate-sub" class="price-estimate-sub"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="image-to-3d.js?v=20261221"></script>
+</body>
+</html>
