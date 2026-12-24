@@ -625,26 +625,7 @@
       pushQuad(pos, nrm, outerRings[segV][iu], outerRings[segV][next], innerRings[segV][next], innerRings[segV][iu]);
     }
 
-    // 3-Lug Bayonet Locking Tabs inside bottom neck (0°, 120°, 240°) — flush at z=0, prints support-free
-    const neckInnerR = Math.max(8, state.bottomRadius - wall);
-    const tabInnerR = Math.max(8, neckInnerR - 2.6);
-    const tabArc = (28 * Math.PI) / 180;
-    for (let k = 0; k < 3; k++) {
-      const aCenter = (k * 2 * Math.PI) / 3;
-      appendBayonetLug(
-        pos,
-        nrm,
-        tabInnerR,
-        neckInnerR + 0.4, // slight 0.4mm overlap into shade inner wall for watertight union in slicer
-        0,
-        3.6,
-        aCenter - tabArc / 2,
-        aCenter + tabArc / 2,
-        "top-in",
-        14
-      );
-    }
-
+    // Clean continuous bottom opening (100% Spiral Vase Mode friendly — no internal tabs to break continuous spiral!)
     const mesh = finalizeMesh(pos, nrm, SHADE_BAMBU_FILL);
     mesh.maxOverhangDeg = Math.round(maxOverhangDeg);
     return mesh;
@@ -767,18 +748,20 @@
     return Math.max(state.bottomRadius + 2, Math.min(115, baseRef + off));
   }
 
+  const VASE_WALL_MM = 0.60; // Bề dày 1 tường tiêu chuẩn khi in Spiral Vase Mode (đầu phun 0.4mm PETG)
+  const VASE_FIT_CLEAR = 0.30; // Khe hở lồng trượt chuẩn Spiral Vase (r_collar = bottomRadius - 0.90mm)
+
   function buildBaseMesh() {
     const H = state.baseHeight;
     const neckR = state.bottomRadius;
-    const shadeInnerR = Math.max(12, neckR - state.wallThickness);
-    // Bayonet collar outer radius leaves room for 2.6mm shade tabs + PETG clearance
-    const collarOuterR = Math.max(12, shadeInnerR - 2.6 - PETG_CLEARANCE);
-    const collarH = 8.4;
+    // Spiral Vase Mode collar: matches printed single-wall inner radius (neckR - 0.60mm) with 0.30mm slip clearance!
+    const collarOuterR = Math.max(14, neckR - VASE_WALL_MM - VASE_FIT_CLEAR);
+    const collarH = 8.0;
     // Through-hole for E27 lamp holder (open completely from z=0 to z=H+collarH!)
     const maxBoreR = Math.max(10, collarOuterR - 2.8);
     const e27BoreR = Math.min(maxBoreR, (state.ledDiameter + 1.0) / 2);
 
-    // Closed CCW profile in (r, z) plane: completely open E27 through-hole + hollowed 45° self-supporting underside (saves PETG, zero supports!)
+    // Closed CCW profile in (r, z) plane: open E27 through-hole + hollowed 45° self-supporting underside + 45° lead-in collar chamfer
     const prof = [];
     const r0 = evalBaseOuterRadius(0);
     const innerTubeOutR = Math.min(collarOuterR, e27BoreR + 3.4);
@@ -802,7 +785,8 @@
       prof.push([evalBaseOuterRadius(t), Math.max(0.8, t * H)]);
     }
     prof.push([collarOuterR, H]);
-    prof.push([collarOuterR, H + collarH]);
+    prof.push([collarOuterR, H + collarH - 1.4]);
+    prof.push([collarOuterR - 1.4, H + collarH]); // Vát dẫn hướng 45° giúp lồng chụp Spiral Vase cực dễ!
     prof.push([e27BoreR, H + collarH]);
 
     // Radial bottom power cord channel for 2×0.5mm² wire (6.2mm wide × 4.2–6.8mm 45° self-supporting roof, at θ=180° back)
@@ -811,44 +795,19 @@
     const pos = Array.from(baseLathe.positions);
     const nrm = Array.from(baseLathe.normals);
 
-    // 3-Lug Bayonet Male Lugs evenly spaced at 0°, 120°, 240° (matching shade's 3 female tabs)
-    const lugOuterR = Math.max(collarOuterR + 1.5, shadeInnerR - PETG_CLEARANCE);
-    const lugArc = (28 * Math.PI) / 180;
-    const stopArc = (5 * Math.PI) / 180;
+    // 3 Micro Friction-Grip Ribs (120° apart) reaching neckR - 0.60mm to hug the Spiral Vase shade snugly without wobble!
+    const ribOuterR = collarOuterR + VASE_FIT_CLEAR;
+    const ribArc = (10 * Math.PI) / 180;
     for (let k = 0; k < 3; k++) {
-      const aCenter = (k * 2 * Math.PI) / 3 + Math.PI / 3; // 60°, 180°, 300°
-      // Main bayonet locking lug (sits above z = H + 4.0 so shade 3.6mm tab slides underneath with 0.4mm PETG play)
-      appendBayonetLug(
-        pos,
-        nrm,
-        collarOuterR - 0.4,
-        lugOuterR,
-        H + 4.0,
-        H + collarH,
-        aCenter - lugArc / 2,
-        aCenter + lugArc / 2,
-        "bottom-out",
-        16
-      );
-      // Tactile end-stop post at trailing edge of each lug (like the reference image)
-      appendBayonetLug(
-        pos,
-        nrm,
-        collarOuterR - 0.4,
-        lugOuterR,
-        H,
-        H + collarH,
-        aCenter + lugArc / 2 - stopArc,
-        aCenter + lugArc / 2,
-        "none",
-        4
-      );
+      const aCenter = (k * 2 * Math.PI) / 3 + Math.PI / 3;
+      appendBayonetLug(pos, nrm, collarOuterR - 0.4, ribOuterR, H + 0.6, H + collarH - 1.6, aCenter - ribArc / 2, aCenter + ribArc / 2, "bottom-out", 8);
     }
 
     const mesh = finalizeMesh(pos, nrm);
     mesh.lipZ = H;
     mesh.pocketDia = e27BoreR * 2;
     mesh.pocketDepth = H + collarH;
+    mesh.collarDia = collarOuterR * 2;
     return mesh;
   }
 
@@ -1072,15 +1031,15 @@
     const totalH = state.tripodHeight;
     const hubBottomZ = Math.max(35, totalH - hubH);
     const neckR = state.bottomRadius;
-    const shadeInnerR = Math.max(12, neckR - state.wallThickness);
-    const collarOuterR = Math.max(12, shadeInnerR - 2.6 - PETG_CLEARANCE);
-    const collarH = 8.4;
+    // Spiral Vase Mode collar: matches printed single-wall inner radius (neckR - 0.60mm) with 0.30mm slip clearance!
+    const collarOuterR = Math.max(14, neckR - VASE_WALL_MM - VASE_FIT_CLEAR);
+    const collarH = 8.0;
     const maxBoreR = Math.max(10, collarOuterR - 2.8);
     const e27BoreR = Math.min(maxBoreR, (state.ledDiameter + 1.0) / 2);
     // Flush minimalist Hub radius: matches Shade bottom outer radius edge-to-edge!
     const hubR = Math.max(e27BoreR + 6.5, neckR + 0.4);
 
-    // 1. Minimalist 10mm Hub (De_Tron_Base) — 100% FLAT bottom on z = 0 for maximum Bambu Lab A1 PEI bed adhesion + 2×0.5mm² cord channel
+    // 1. Minimalist 10mm Hub (De_Tron_Base) — 100% FLAT bottom on z = 0 + 2×0.5mm² cord channel + Spiral Vase lead-in collar
     const prof = [
       [e27BoreR, 0],
       [hubR - 0.6, 0],
@@ -1088,7 +1047,8 @@
       [hubR, hubH - 0.6],
       [hubR - 0.6, hubH],
       [collarOuterR, hubH],
-      [collarOuterR, hubH + collarH],
+      [collarOuterR, hubH + collarH - 1.4],
+      [collarOuterR - 1.4, hubH + collarH], // Vát dẫn hướng 45° cho chụp Spiral Vase
       [e27BoreR, hubH + collarH],
     ];
 
@@ -1097,14 +1057,12 @@
     const pos = Array.from(hubLathe.positions);
     const nrm = Array.from(hubLathe.normals);
 
-    // 3-Lug Bayonet Male Lugs on Hub top collar (60°, 180°, 300°) + end-stops
-    const lugOuterR = Math.max(collarOuterR + 1.5, shadeInnerR - PETG_CLEARANCE);
-    const lugArc = (28 * Math.PI) / 180;
-    const stopArc = (5 * Math.PI) / 180;
+    // 3 Micro Friction-Grip Ribs (120° apart) to hug the Spiral Vase shade snugly without wobble!
+    const ribOuterR = collarOuterR + VASE_FIT_CLEAR;
+    const ribArc = (10 * Math.PI) / 180;
     for (let k = 0; k < 3; k++) {
       const aCenter = (k * 2 * Math.PI) / 3 + Math.PI / 3;
-      appendBayonetLug(pos, nrm, collarOuterR - 0.4, lugOuterR, hubH + 4.0, hubH + collarH, aCenter - lugArc / 2, aCenter + lugArc / 2, "bottom-out", 16);
-      appendBayonetLug(pos, nrm, collarOuterR - 0.4, lugOuterR, hubH, hubH + collarH, aCenter + lugArc / 2 - stopArc, aCenter + lugArc / 2, "none", 4);
+      appendBayonetLug(pos, nrm, collarOuterR - 0.4, ribOuterR, hubH + 0.6, hubH + collarH - 1.6, aCenter - ribArc / 2, aCenter + ribArc / 2, "bottom-out", 8);
     }
 
     // 3 Minimalist 3mm Cartesian Dovetail Pockets with Solid Backplate & Top Stop Cap (0°, 120°, 240°)
@@ -1183,6 +1141,7 @@
       lipZ: totalH,
       pocketDia: e27BoreR * 2,
       pocketDepth: hubH + collarH,
+      collarDia: collarOuterR * 2,
     };
 
     return {
@@ -2109,9 +2068,10 @@
           ? `Lỗ đui E27 xuyên tâm Ø ${meshes.base.pocketDia.toFixed(1)} mm — xuyên thẳng qua đế để vặn đui đèn E27.`
           : `Lỗ xuyên tâm Ø ${meshes.base.pocketDia.toFixed(1)} mm hơi nhỏ cho đui E27 (tăng Bán kính đáy lên >= 34 mm để vừa E27 Ø40 mm).`,
     });
+    const collarDiaTxt = meshes.base.collarDia ? `Ø ${meshes.base.collarDia.toFixed(1)} mm` : "";
     checks.push({
       ok: true,
-      text: `Ngàm khóa xoay 3 chấu (chia đều 120°) chuẩn PETG (khe hở ${PETG_CLEARANCE.toFixed(2)} mm) + vát 45° in không cần support.`,
+      text: `Cổ lồng chuẩn Spiral Vase Mode (${collarDiaTxt}, khe trượt 0.30 mm cho tường đơn 0.60 mm) + vát 45° & 3 gờ kẹp ma sát 120° giữ chụp chắc không cần keo.`,
     });
     checks.push({
       ok: true,
