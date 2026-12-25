@@ -749,7 +749,8 @@
   }
 
   const VASE_WALL_MM = 0.60; // Bề dày 1 tường tiêu chuẩn khi in Spiral Vase Mode (đầu phun 0.4mm PETG)
-  const VASE_FIT_CLEAR = 0.30; // Khe hở lồng trượt chuẩn Spiral Vase (r_collar = bottomRadius - 0.90mm)
+  const VASE_FIT_CLEAR = 0.80; // Khe hở lồng trượt thực tế cho Spiral Vase (nhỏ hơn 1.0mm đường kính so với bản cũ: r_collar = bottomRadius - 1.40mm)
+  const VASE_RIB_OUT = 0.25; // Gờ kẹp ma sát nhẹ +0.25mm (đường kính gờ = 2*bottomRadius - 2.30mm)
 
   function buildBaseMesh() {
     const H = state.baseHeight;
@@ -795,8 +796,8 @@
     const pos = Array.from(baseLathe.positions);
     const nrm = Array.from(baseLathe.normals);
 
-    // 3 Micro Friction-Grip Ribs (120° apart) reaching neckR - 0.60mm to hug the Spiral Vase shade snugly without wobble!
-    const ribOuterR = collarOuterR + VASE_FIT_CLEAR;
+    // 3 Micro Friction-Grip Ribs (120° apart) to hug the Spiral Vase shade snugly without jamming
+    const ribOuterR = collarOuterR + VASE_RIB_OUT;
     const ribArc = (10 * Math.PI) / 180;
     for (let k = 0; k < 3; k++) {
       const aCenter = (k * 2 * Math.PI) / 3 + Math.PI / 3;
@@ -1057,8 +1058,8 @@
     const pos = Array.from(hubLathe.positions);
     const nrm = Array.from(hubLathe.normals);
 
-    // 3 Micro Friction-Grip Ribs (120° apart) to hug the Spiral Vase shade snugly without wobble!
-    const ribOuterR = collarOuterR + VASE_FIT_CLEAR;
+    // 3 Micro Friction-Grip Ribs (120° apart) to hug the Spiral Vase shade snugly without jamming
+    const ribOuterR = collarOuterR + VASE_RIB_OUT;
     const ribArc = (10 * Math.PI) / 180;
     for (let k = 0; k < 3; k++) {
       const aCenter = (k * 2 * Math.PI) / 3 + Math.PI / 3;
@@ -2071,7 +2072,7 @@
     const collarDiaTxt = meshes.base.collarDia ? `Ø ${meshes.base.collarDia.toFixed(1)} mm` : "";
     checks.push({
       ok: true,
-      text: `Cổ lồng chuẩn Spiral Vase Mode (${collarDiaTxt}, khe trượt 0.30 mm cho tường đơn 0.60 mm) + vát 45° & 3 gờ kẹp ma sát 120° giữ chụp chắc không cần keo.`,
+      text: `Cổ lồng chuẩn Spiral Vase Mode (${collarDiaTxt}, đã thu nhỏ 1.0 mm đường kính cho tường đơn PETG) + vát 45° & 3 gờ kẹp ma sát 120°.`,
     });
     checks.push({
       ok: true,
