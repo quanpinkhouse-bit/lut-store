@@ -40,7 +40,7 @@
   let extractedShapes = []; // [{ outer: [[x,y]...], holes: [[[x,y]...]] }] in normalized [-0.5..0.5] coords
   let scaledShapes = []; // in mm centered at (0,0)
   let meshes = { art: null, base: null };
-  let orbit = { yaw: 0.38, pitch: 0.72, dist: 270 };
+  let orbit = { yaw: 0.38, pitch: 0.72, dist: 270, tx: 0, ty: 0, tz: 0 };
 
   // ---------- Built-in Sample Artwork Generators ----------
   function drawSampleToSource(kind) {
@@ -1193,13 +1193,14 @@
 
     const pitch = state.viewMode === "top" ? 1.52 : orbit.pitch;
     const yaw = state.viewMode === "top" ? 0 : orbit.yaw;
+    const target = [orbit.tx, orbit.ty, 2 + orbit.tz];
     const eye = [
-      orbit.dist * Math.cos(pitch) * Math.sin(yaw),
-      -orbit.dist * Math.cos(pitch) * Math.cos(yaw),
-      orbit.dist * Math.sin(pitch),
+      target[0] + orbit.dist * Math.cos(pitch) * Math.sin(yaw),
+      target[1] - orbit.dist * Math.cos(pitch) * Math.cos(yaw),
+      target[2] + orbit.dist * Math.sin(pitch),
     ];
-    const proj = mat4Perspective((40 * Math.PI) / 180, w / h, 2, 2400);
-    const view = mat4LookAt(eye, [0, 0, 2], [0, 0, 1]);
+    const proj = mat4Perspective((40 * Math.PI) / 180, w / h, 1, 2400);
+    const view = mat4LookAt(eye, target, [0, 0, 1]);
     gl.uniformMatrix4fv(gl.getUniformLocation(glProg, "uMVP"), false, mat4Mul(proj, view));
     gl.uniform3fv(gl.getUniformLocation(glProg, "uEyePos"), eye);
     gl.uniform1f(gl.getUniformLocation(glProg, "uAmbient"), state.env === "day" ? 0.42 : 0.22);
@@ -1505,23 +1506,57 @@
       });
     });
 
-    // Orbit & Zoom
-    let dragging = false, lx = 0, ly = 0;
-    glCanvas.addEventListener("pointerdown", (e) => { dragging = true; lx = e.clientX; ly = e.clientY; glCanvas.setPointerCapture(e.pointerId); });
-    glCanvas.addEventListener("pointermove", (e) => {
-      if (!dragging) return;
-      orbit.yaw += (e.clientX - lx) * 0.008;
-      orbit.pitch = Math.max(0.05, Math.min(1.52, orbit.pitch + (e.clientY - ly) * 0.008));
+    // Orbit, Free X/Y/Z Pan (Right-drag / Middle-drag / Shift+Left-drag / WASD+QE) & Close-Up Zoom
+    let dragMode = "none", lx = 0, ly = 0;
+    glCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    glCanvas.addEventListener("pointerdown", (e) => {
+      dragMode = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
       lx = e.clientX; ly = e.clientY;
-      if (state.viewMode === "top") state.viewMode = "assembled";
+      glCanvas.setPointerCapture(e.pointerId);
+    });
+    glCanvas.addEventListener("pointermove", (e) => {
+      if (dragMode === "none") return;
+      const dx = e.clientX - lx, dy = e.clientY - ly;
+      lx = e.clientX; ly = e.clientY;
+      if (dragMode === "pan") {
+        const panScale = orbit.dist * 0.0014;
+        const rightX = Math.cos(orbit.yaw), rightY = Math.sin(orbit.yaw);
+        const upX = -Math.sin(orbit.pitch) * Math.sin(orbit.yaw);
+        const upY = Math.sin(orbit.pitch) * Math.cos(orbit.yaw);
+        const upZ = Math.cos(orbit.pitch);
+        orbit.tx += (-dx * rightX + dy * upX) * panScale;
+        orbit.ty += (-dx * rightY + dy * upY) * panScale;
+        orbit.tz += (dy * upZ) * panScale;
+      } else {
+        orbit.yaw += dx * 0.008;
+        orbit.pitch = Math.max(-1.45, Math.min(1.52, orbit.pitch + dy * 0.008));
+        if (state.viewMode === "top") state.viewMode = "assembled";
+      }
       render3D();
     });
-    glCanvas.addEventListener("pointerup", () => { dragging = false; });
+    glCanvas.addEventListener("pointerup", () => { dragMode = "none"; });
+    glCanvas.addEventListener("dblclick", () => {
+      orbit.tx = 0; orbit.ty = 0; orbit.tz = 0;
+      orbit.yaw = 0.38; orbit.pitch = 0.72; orbit.dist = 270;
+      render3D();
+    });
     glCanvas.addEventListener("wheel", (e) => {
       e.preventDefault();
-      orbit.dist = Math.max(80, Math.min(720, orbit.dist + e.deltaY * 0.35));
+      orbit.dist = Math.max(40, Math.min(900, orbit.dist + e.deltaY * 0.35));
       render3D();
     }, { passive: false });
+    window.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+      const step = Math.max(3, orbit.dist * 0.03);
+      const k = e.key.toLowerCase();
+      if (k === "a" || e.key === "ArrowLeft") { orbit.tx -= Math.cos(orbit.yaw) * step; orbit.ty -= Math.sin(orbit.yaw) * step; render3D(); }
+      else if (k === "d" || e.key === "ArrowRight") { orbit.tx += Math.cos(orbit.yaw) * step; orbit.ty += Math.sin(orbit.yaw) * step; render3D(); }
+      else if (k === "w" || e.key === "ArrowUp") { orbit.tx -= Math.sin(orbit.yaw) * step; orbit.ty += Math.cos(orbit.yaw) * step; render3D(); }
+      else if (k === "s" || e.key === "ArrowDown") { orbit.tx += Math.sin(orbit.yaw) * step; orbit.ty -= Math.cos(orbit.yaw) * step; render3D(); }
+      else if (k === "e") { orbit.tz += step; render3D(); }
+      else if (k === "q") { orbit.tz -= step; render3D(); }
+      else if (k === "r") { orbit.tx = 0; orbit.ty = 0; orbit.tz = 0; render3D(); }
+    });
     window.addEventListener("resize", render3D);
 
     // Export buttons

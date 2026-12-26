@@ -352,6 +352,60 @@ body {
   cursor: not-allowed;
 }
 
+.explode-control-bar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(28, 25, 23, 0.88);
+  color: #f4f2ec;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(8px);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.explode-control-bar input[type="range"] {
+  width: 135px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.explode-lbl {
+  color: #d6d0c4;
+  font-weight: 700;
+}
+
+#val-explodeAmt {
+  min-width: 36px;
+  text-align: right;
+  color: #ffd1a6;
+}
+
+.explode-play-btn {
+  border: 1px solid rgba(232, 106, 23, 0.65);
+  background: rgba(232, 106, 23, 0.2);
+  color: #ffd1a6;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.explode-play-btn:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
 .stage-meta-bar {
   position: absolute;
   top: 58px;

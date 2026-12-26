@@ -258,6 +258,7 @@
     capStyle: "flat",
     capVent: 14,
     viewMode: "assembled",
+    explodeFactor: 1.0, // 0.0 = khớp khít (lắp ráp), 1.0 = tách rời hoàn toàn
     env: "day",
     lightOn: true,
     brightness: 78,
@@ -270,7 +271,7 @@
   };
 
   let meshes = { shade: null, base: null, cap: null, tripodParts: null };
-  let orbit = { yaw: 0.55, pitch: 0.34, dist: 390 };
+  let orbit = { yaw: 0.55, pitch: 0.34, dist: 390, tx: 0, ty: 0, tz: 0 };
 
   function getEffectiveBaseHeight() {
     return state.baseStyle === "tripod" ? state.tripodHeight : state.baseHeight;
@@ -1918,14 +1919,15 @@
     const baseH = getEffectiveBaseHeight();
     const totalH = baseH + state.shadeHeight;
     const centerZ = state.viewMode === "base" ? baseH * 0.5 : totalH * 0.5;
+    const target = [orbit.tx, orbit.ty, centerZ + orbit.tz];
     const eye = [
-      orbit.dist * Math.cos(orbit.pitch) * Math.sin(orbit.yaw),
-      -orbit.dist * Math.cos(orbit.pitch) * Math.cos(orbit.yaw),
-      centerZ + orbit.dist * Math.sin(orbit.pitch),
+      target[0] + orbit.dist * Math.cos(orbit.pitch) * Math.sin(orbit.yaw),
+      target[1] - orbit.dist * Math.cos(orbit.pitch) * Math.cos(orbit.yaw),
+      target[2] + orbit.dist * Math.sin(orbit.pitch),
     ];
 
-    const proj = mat4Perspective((40 * Math.PI) / 180, w / h, 2, 2000);
-    const view = mat4LookAt(eye, [0, 0, centerZ], [0, 0, 1]);
+    const proj = mat4Perspective((40 * Math.PI) / 180, w / h, 1, 2400);
+    const view = mat4LookAt(eye, target, [0, 0, 1]);
     const mvp = mat4Mul(proj, view);
 
     gl.uniformMatrix4fv(gl.getUniformLocation(glProg, "uMVP"), false, mvp);
@@ -1959,8 +1961,9 @@
       gl.drawArrays(gl.TRIANGLES, 0, bufObj.count);
     };
 
-    const explodeGap = state.viewMode === "exploded" ? 32 : 0;
-    const legExplode = state.viewMode === "exploded" ? 24 : 0;
+    const explodeScale = state.viewMode === "exploded" ? state.explodeFactor : 0;
+    const explodeGap = 32 * explodeScale;
+    const legExplode = 24 * explodeScale;
     const showBase = state.viewMode === "assembled" || state.viewMode === "exploded" || state.viewMode === "base";
     const showShade = state.viewMode === "assembled" || state.viewMode === "exploded" || state.viewMode === "shade";
     const showCap = state.capOn && (state.viewMode === "assembled" || state.viewMode === "exploded" || state.viewMode === "cap");
@@ -2541,16 +2544,79 @@
       rebuildAll();
     });
 
-    // View mode tabs
+    // View mode tabs + interactive Explode/Fit slider & animation
+    let explodeAnimId = null;
+    const stopExplodeAnim = () => {
+      if (explodeAnimId !== null) {
+        cancelAnimationFrame(explodeAnimId);
+        explodeAnimId = null;
+        const pBtn = $("#btn-explode-anim");
+        if (pBtn) pBtn.textContent = "▶ Thử lắp";
+      }
+    };
+    const updateExplodeUI = () => {
+      const pct = Math.round(state.explodeFactor * 100);
+      const slider = $("#ctrl-explodeAmt");
+      const valEl = $("#val-explodeAmt");
+      if (slider) slider.value = pct;
+      if (valEl) valEl.textContent = pct === 0 ? "Khớp" : `${pct}%`;
+    };
+
     $$(".view-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (btn.disabled) return;
         $$(".view-tab").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.viewMode = btn.dataset.view;
+        const bar = $("#explode-control-bar");
+        if (bar) bar.hidden = state.viewMode !== "exploded";
+        if (state.viewMode === "exploded") {
+          updateExplodeUI();
+        } else {
+          stopExplodeAnim();
+        }
         render3D();
       });
     });
+
+    if ($("#ctrl-explodeAmt")) {
+      $("#ctrl-explodeAmt").addEventListener("input", (e) => {
+        stopExplodeAnim();
+        state.explodeFactor = Number(e.target.value) / 100;
+        updateExplodeUI();
+        render3D();
+      });
+    }
+
+    if ($("#btn-explode-anim")) {
+      $("#btn-explode-anim").addEventListener("click", () => {
+        if (explodeAnimId !== null) {
+          stopExplodeAnim();
+          return;
+        }
+        const pBtn = $("#btn-explode-anim");
+        if (pBtn) pBtn.textContent = "❚❚ Dừng";
+        const startVal = state.explodeFactor;
+        const targetVal = startVal > 0.5 ? 0.0 : 1.0;
+        const startT = performance.now();
+        const duration = 1200;
+        const step = (now) => {
+          const u = Math.min(1, (now - startT) / duration);
+          // Smooth easeInOutCubic
+          const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+          state.explodeFactor = startVal + (targetVal - startVal) * ease;
+          updateExplodeUI();
+          render3D();
+          if (u < 1) {
+            explodeAnimId = requestAnimationFrame(step);
+          } else {
+            explodeAnimId = null;
+            if (pBtn) pBtn.textContent = "▶ Thử lắp";
+          }
+        };
+        explodeAnimId = requestAnimationFrame(step);
+      });
+    }
 
     // Light dock
     $("#ctrl-lightOn").addEventListener("change", (e) => {
@@ -2578,38 +2644,71 @@
       });
     });
 
-    // 3D Orbit & Zoom
-    let orbitDragging = false;
+    // 3D Orbit, Free X/Y/Z Pan (Right-drag / Middle-drag / Shift+Left-drag / WASD+QE) & Close-Up Zoom
+    let dragMode = "none"; // "orbit" | "pan"
     let lastX = 0, lastY = 0;
 
+    glCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
     glCanvas.addEventListener("pointerdown", (e) => {
-      orbitDragging = true;
+      dragMode = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
       lastX = e.clientX;
       lastY = e.clientY;
       glCanvas.setPointerCapture(e.pointerId);
     });
     glCanvas.addEventListener("pointermove", (e) => {
-      if (!orbitDragging) return;
+      if (dragMode === "none") return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-      orbit.yaw += dx * 0.008;
-      orbit.pitch = Math.max(-1.2, Math.min(1.35, orbit.pitch + dy * 0.008));
+
+      if (dragMode === "pan") {
+        // Pan freely along camera screen-right (X/Y) & screen-up (X/Y/Z) proportional to zoom distance
+        const panScale = orbit.dist * 0.0014;
+        const rightX = Math.cos(orbit.yaw);
+        const rightY = Math.sin(orbit.yaw);
+        const upX = -Math.sin(orbit.pitch) * Math.sin(orbit.yaw);
+        const upY = Math.sin(orbit.pitch) * Math.cos(orbit.yaw);
+        const upZ = Math.cos(orbit.pitch);
+
+        orbit.tx += (-dx * rightX + dy * upX) * panScale;
+        orbit.ty += (-dx * rightY + dy * upY) * panScale;
+        orbit.tz += (dy * upZ) * panScale;
+      } else {
+        orbit.yaw += dx * 0.008;
+        orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch + dy * 0.008));
+      }
       render3D();
     });
     glCanvas.addEventListener("pointerup", () => {
-      orbitDragging = false;
+      dragMode = "none";
+    });
+    glCanvas.addEventListener("dblclick", () => {
+      orbit.tx = 0; orbit.ty = 0; orbit.tz = 0;
+      orbit.yaw = 0.55; orbit.pitch = 0.34; orbit.dist = 390;
+      render3D();
     });
     glCanvas.addEventListener(
       "wheel",
       (e) => {
         e.preventDefault();
-        orbit.dist = Math.max(160, Math.min(750, orbit.dist + e.deltaY * 0.35));
+        orbit.dist = Math.max(45, Math.min(900, orbit.dist + e.deltaY * 0.35));
         render3D();
       },
       { passive: false }
     );
+    window.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+      const step = Math.max(3, orbit.dist * 0.03);
+      const k = e.key.toLowerCase();
+      if (k === "a" || e.key === "ArrowLeft") { orbit.tx -= Math.cos(orbit.yaw) * step; orbit.ty -= Math.sin(orbit.yaw) * step; render3D(); }
+      else if (k === "d" || e.key === "ArrowRight") { orbit.tx += Math.cos(orbit.yaw) * step; orbit.ty += Math.sin(orbit.yaw) * step; render3D(); }
+      else if (k === "w" || e.key === "ArrowUp") { orbit.tx -= Math.sin(orbit.yaw) * step; orbit.ty += Math.cos(orbit.yaw) * step; render3D(); }
+      else if (k === "s" || e.key === "ArrowDown") { orbit.tx += Math.sin(orbit.yaw) * step; orbit.ty -= Math.cos(orbit.yaw) * step; render3D(); }
+      else if (k === "e") { orbit.tz += step; render3D(); }
+      else if (k === "q") { orbit.tz -= step; render3D(); }
+      else if (k === "r") { orbit.tx = 0; orbit.ty = 0; orbit.tz = 0; render3D(); }
+    });
 
     window.addEventListener("resize", render3D);
 

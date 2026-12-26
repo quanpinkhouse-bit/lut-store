@@ -15,7 +15,7 @@
     href="https://fonts.googleapis.com/css2?family=Audiowide&family=Space+Mono:wght@400;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="night-lamp.css?v=20261225" />
+  <link rel="stylesheet" href="night-lamp.css?v=20261225c" />
 </head>
 <body>
   <!-- Top Header -->
@@ -239,9 +239,16 @@
         <button id="view-tab-cap" class="view-tab" data-view="cap" type="button" disabled>Nắp</button>
       </div>
 
+      <div id="explode-control-bar" class="explode-control-bar" hidden>
+        <span class="explode-lbl">Khớp lắp</span>
+        <input id="ctrl-explodeAmt" type="range" min="0" max="100" step="1" value="100" />
+        <strong id="val-explodeAmt">100%</strong>
+        <button id="btn-explode-anim" class="explode-play-btn" type="button" title="Tự động kéo gộp / tách để kiểm tra khớp">▶ Thử lắp</button>
+      </div>
+
       <div class="stage-meta-bar">
         <span id="assembled-size-readout">Kích thước: 112 × 112 × 180 mm</span>
-        <span class="stage-hint">Kéo để xoay · Cuộn để thu phóng</span>
+        <span class="stage-hint">Trái: Xoay · Phải / Shift+Kéo: Dịch chuyển X,Y,Z · Cuộn: Zoom · Nhấp đúp: Đặt lại</span>
       </div>
 
       <canvas id="viewport-3d"></canvas>
@@ -371,6 +378,6 @@
     </aside>
   </main>
 
-  <script src="night-lamp.js?v=20261225"></script>
+  <script src="night-lamp.js?v=20261225c"></script>
 </body>
 </html>
